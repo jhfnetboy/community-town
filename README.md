@@ -9,7 +9,7 @@
 
 ```bash
 cd server
-# .env 不进仓库；DOMAIN= 填公网主机名（不带 https://），其余密钥随机生成
+cp .env.example .env   # 填 DOMAIN（公网主机名，不带 https://），空着的密钥各填一个随机串（openssl rand -hex 32）
 docker compose -p community-town up -d
 cloudflared tunnel --no-autoupdate --url http://127.0.0.1:8930   # 临时地址，重启会变
 ```
