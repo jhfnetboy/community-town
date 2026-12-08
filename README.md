@@ -4,6 +4,8 @@
 
 - `server/`：Docker Compose 栈（官方镜像，单域名 + 路径路由，只监听 `127.0.0.1:8930`，由 Cloudflare Tunnel 在公网终结 HTTPS）。
 - `maps/`：两张互通的地图（基于官方 map-starter-kit）：`town-a` 学习小镇、`town-b` 邻居小镇。
+- `templates/island/`：像素风小岛模板（CC0 素材 + 自绘图块），带 4 个门位，占位符和门位说明见其中的 `TEMPLATE.md`。
+- `manager/`：小镇管理服务（HTTP API + MCP）：申请、审批、按模板建镇、部署到对方的 Cloudflare Pages、镇与镇互设门。用法见 `manager/README.md`，线上入口 `https://<DOMAIN>/town-api`（MCP 为 `/town-api/mcp`）。
 
 ## 启动
 

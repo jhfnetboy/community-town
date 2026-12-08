@@ -260,6 +260,26 @@ services:
       traefik.http.services.map-storage.loadbalancer.server.port: "3000"
     restart: ${RESTART_POLICY}
 
+  # 小镇管理服务（../manager）：HTTP API + MCP，对外路径 https://${DOMAIN}/town-api（MCP 在 /town-api/mcp）。
+  manager:
+    build: ../manager
+    image: community-town-manager
+    environment:
+      - HUB_URL=https://${DOMAIN}
+      - ADMIN_TOKEN=${TOWN_ADMIN_TOKEN:-}
+    volumes:
+      - manager-data:/data
+      - ../templates:/templates:ro
+    labels:
+      traefik.enable: "true"
+      traefik.http.middlewares.strip-town-api-prefix.stripprefix.prefixes: "/town-api"
+      traefik.http.routers.manager.rule: "Host(`${DOMAIN}`) && PathPrefix(`/town-api`)"
+      traefik.http.routers.manager.middlewares: "strip-town-api-prefix@docker"
+      traefik.http.routers.manager.entryPoints: "web"
+      traefik.http.services.manager.loadbalancer.server.port: "3000"
+    restart: ${RESTART_POLICY}
+
 volumes:
   redisdata:
   map-storage-data:
+  manager-data:

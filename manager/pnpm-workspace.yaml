@@ -1,0 +1,6 @@
+# 不装发布不满 3 天的版本（新版 pnpm 默认就拦 1 天内的；这里显式写出并留余量）
+minimumReleaseAge: 4320
+# 这两个包的安装脚本不需要跑：esbuild 的只是自检；workerd 是本地 Workers 运行时，上传静态目录用不到。
+allowBuilds:
+  esbuild: false
+  workerd: false

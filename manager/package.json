@@ -1,0 +1,30 @@
+{
+  "name": "town-manager",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "start": "node dist/index.js",
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "deploy:real": "tsx scripts/real-deploy.ts"
+  },
+  "dependencies": {
+    "@hono/node-server": "^2",
+    "@modelcontextprotocol/sdk": "^1",
+    "hono": "^4",
+    "wrangler": "^4",
+    "zod": "^4"
+  },
+  "devDependencies": {
+    "@types/node": "^22",
+    "tsx": "^4",
+    "typescript": "^7",
+    "vitest": "^5"
+  }
+}
