@@ -7,6 +7,8 @@
 - `templates/island/`：像素风小岛模板（CC0 素材 + 自绘图块），带 4 个门位，占位符和门位说明见其中的 `TEMPLATE.md`。
 - `manager/`：小镇管理服务（HTTP API + MCP）：申请、审批、按模板建镇、部署到对方的 Cloudflare Pages、镇与镇互设门。用法见 `manager/README.md`，线上入口 `https://<DOMAIN>/town-api`（MCP 为 `/town-api/mcp`）。
 
+- `experiments/papercraft/`：用 [Papercraft](https://github.com/xikhar/papercraft)（MIT）做立体纸艺风格小岛的三个实验：`island/` 实时 3D 场景，`island-bake/` 烘焙成可走的 WorkAdventure 地图，`live/` 在 WorkAdventure 上叠一层实时 3D 画面。截图见 `docs/screenshots/`。
+
 ## 启动
 
 ```bash

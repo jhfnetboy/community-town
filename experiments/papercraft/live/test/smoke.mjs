@@ -1,0 +1,12 @@
+import { launch, enter, waitOverlay, overlayFrame, SHOTS, sleep } from "./lib.mjs";
+const hash = process.argv[2] || "";
+const b = await launch();
+const A = await enter(b, "Alice", `/~/paperlive/island.wam${hash}`);
+const ov = await waitOverlay(A.page);
+console.log("overlay", ov.ready, ov.error);
+await sleep(4000);
+const f = overlayFrame(A.page);
+if (f) console.log(JSON.stringify(await f.evaluate(() => { const T = window.__paper; return { fps: T.fps, gl: T.gl, knobs: T.knobs, buildMs: T.buildMs, namesHidden: T.namesHidden, firstCamera: T.firstCamera, camera: T.camera, self: T.selfMesh, err: T.error }; })));
+await A.page.screenshot({ path: SHOTS + "smoke.png" });
+console.log(A.logs.slice(0, 30).join("\n"));
+await b.close();

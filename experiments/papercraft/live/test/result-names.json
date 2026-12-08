@@ -1,0 +1,127 @@
+{
+ "chatSend": "sent",
+ "chatReceivedByA": true,
+ "tileMenu": "no button",
+ "nameOffsets": [
+  {
+   "label": "1.5 cells right",
+   "bMap": [
+    712,
+    512
+   ],
+   "waTag": [
+    795,
+    448
+   ],
+   "label3d": [
+    762,
+    318
+   ],
+   "offsetPx": [
+    33,
+    130
+   ],
+   "distPx": 134
+  },
+  {
+   "label": "3 cells up",
+   "bMap": [
+    656,
+    416
+   ],
+   "waTag": [
+    640,
+    243
+   ],
+   "label3d": [
+    641,
+    173
+   ],
+   "offsetPx": [
+    0,
+    70
+   ],
+   "distPx": 70
+  },
+  {
+   "label": "4 cells down",
+   "bMap": [
+    656,
+    640
+   ],
+   "waTag": [
+    640,
+    579
+   ],
+   "label3d": [
+    641,
+    544
+   ],
+   "offsetPx": [
+    0,
+    35
+   ],
+   "distPx": 35
+  },
+  {
+   "label": "8 cells right",
+   "bMap": [
+    912,
+    512
+   ],
+   "waTag": [
+    1025,
+    387
+   ],
+   "label3d": [
+    1198,
+    318
+   ],
+   "offsetPx": [
+    -174,
+    69
+   ],
+   "distPx": 187
+  },
+  {
+   "label": "7 left 5 up",
+   "bMap": [
+    432,
+    352
+   ],
+   "waTag": [
+    305,
+    147
+   ],
+   "label3d": [
+    201,
+    85
+   ],
+   "offsetPx": [
+    104,
+    62
+   ],
+   "distPx": 121
+  },
+  {
+   "label": "6 right 5 down",
+   "bMap": [
+    848,
+    672
+   ],
+   "waTag": [
+    928,
+    627
+   ],
+   "label3d": [
+    1110,
+    607
+   ],
+   "offsetPx": [
+    -182,
+    20
+   ],
+   "distPx": 183
+  }
+ ]
+}

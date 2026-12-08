@@ -1,0 +1,76 @@
+{
+ "url": "http://127.0.0.1:8766/index.html",
+ "cols": 40,
+ "rows": 30,
+ "tile": 32,
+ "upc": 1,
+ "origin": [
+  -20,
+  -15
+ ],
+ "pitch": 60,
+ "ss": 2,
+ "settle": 8,
+ "fgHeight": 1.7320508075688767,
+ "hidden": [
+  "life"
+ ],
+ "anim": [
+  {
+   "x": 23,
+   "y": 10,
+   "w": 3,
+   "h": 3,
+   "frames": 8,
+   "period": 2.7318,
+   "frameMs": 341,
+   "firstVsBase": 0,
+   "file": "anim-0.png",
+   "fgFile": "anim-fg-0.png",
+   "meanStepDiff": 5.047,
+   "loopSeamDiff": 6.719
+  },
+  {
+   "x": 26,
+   "y": 20,
+   "w": 3,
+   "h": 2,
+   "frames": 6,
+   "period": 1.2,
+   "frameMs": 200,
+   "firstVsBase": 0,
+   "file": "anim-1.png",
+   "fgFile": "anim-fg-1.png",
+   "meanStepDiff": 7.114,
+   "loopSeamDiff": 5.521
+  },
+  {
+   "x": 36,
+   "y": 14,
+   "w": 4,
+   "h": 2,
+   "frames": 8,
+   "period": 5.0265,
+   "frameMs": 628,
+   "firstVsBase": 0,
+   "file": "anim-2.png",
+   "fgFile": "anim-fg-2.png",
+   "meanStepDiff": 6.446,
+   "loopSeamDiff": 11.623
+  }
+ ],
+ "pieces": 172,
+ "buildMs": 4230,
+ "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+ "bakeMs": 39511,
+ "bytes": {
+  "anim-0.png": 24159,
+  "anim-1.png": 23132,
+  "anim-2.png": 39288,
+  "anim-fg-0.png": 10048,
+  "anim-fg-1.png": 2595,
+  "anim-fg-2.png": 192,
+  "base.png": 830601,
+  "fg.png": 115304
+ }
+}

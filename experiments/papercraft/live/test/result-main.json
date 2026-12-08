@@ -1,0 +1,322 @@
+{
+ "map": "/~/paperlive/island.wam#keys=prevent",
+ "ready": {
+  "A": true,
+  "B": true,
+  "errA": null,
+  "errB": null
+ },
+ "namesHidden": true,
+ "remotesSeen": {
+  "byA": {
+   "3": {
+    "name": "Bob",
+    "x": 656,
+    "y": 528,
+    "meshX": 656,
+    "meshY": 528,
+    "moving": false,
+    "dir": "down",
+    "up": 1
+   }
+  },
+  "byB": {
+   "2": {
+    "name": "Alice",
+    "x": 656,
+    "y": 528,
+    "meshX": 656,
+    "meshY": 528,
+    "moving": false,
+    "dir": "down",
+    "up": 1
+   }
+  }
+ },
+ "bubbleA": {
+  "you": [
+   {
+    "rect": [
+     543,
+     72,
+     259,
+     146
+    ],
+    "top": "IMG",
+    "aboveOverlay": true
+   }
+  ],
+  "other": [
+   {
+    "rect": [
+     814,
+     72,
+     259,
+     146
+    ],
+    "top": "IMG",
+    "aboveOverlay": true
+   },
+   {
+    "rect": [
+     814,
+     72,
+     259,
+     146
+    ],
+    "top": "IMG",
+    "aboveOverlay": true
+   }
+  ]
+ },
+ "bubbleClick": {
+  "at": {
+   "x": 943.421875,
+   "y": 144.796875
+  },
+  "bodyTextGrew": 0
+ },
+ "clickWalk": {
+  "target": {
+   "px": 848,
+   "py": 528
+  },
+  "clicked": {
+   "px": 848,
+   "py": 528
+  },
+  "result": {
+   "x": 848,
+   "y": 512,
+   "cancelled": false
+  },
+  "walkMs": 1099,
+  "bSawMoving": true,
+  "bMaxLagPx": 43,
+  "samples": [
+   {
+    "t": 12,
+    "ax": 656,
+    "bTarget": 656,
+    "bMesh": 656,
+    "bMoving": false
+   },
+   {
+    "t": 527,
+    "ax": 724,
+    "bTarget": 688,
+    "bMesh": 686,
+    "bMoving": true
+   },
+   {
+    "t": 1421,
+    "ax": 848,
+    "bTarget": 848,
+    "bMesh": 843,
+    "bMoving": true
+   },
+   {
+    "t": 1932,
+    "ax": 848,
+    "bTarget": 848,
+    "bMesh": 848,
+    "bMoving": false
+   },
+   {
+    "t": 2445,
+    "ax": 848,
+    "bTarget": 848,
+    "bMesh": 848,
+    "bMoving": false
+   },
+   {
+    "t": 2958,
+    "ax": 848,
+    "bTarget": 848,
+    "bMesh": 848,
+    "bMoving": false
+   },
+   {
+    "t": 3471,
+    "ax": 848,
+    "bTarget": 848,
+    "bMesh": 848,
+    "bMoving": false
+   },
+   {
+    "t": 3982,
+    "ax": 848,
+    "bTarget": 848,
+    "bMesh": 848,
+    "bMoving": false
+   }
+  ]
+ },
+ "arrowKeys": {
+  "from": [
+   848,
+   512
+  ],
+  "to": [
+   848,
+   632
+  ],
+  "dy": 120,
+  "topActive": "BODY"
+ },
+ "collisions": {
+  "house": {
+   "start": [
+    12,
+    20
+   ],
+   "key": "ArrowLeft",
+   "from": [
+    400,
+    640
+   ],
+   "to": [
+    392,
+    640
+   ],
+   "toCell": [
+    12,
+    20
+   ],
+   "events": 9,
+   "eventsInBlockedCells": 0,
+   "sampleBlocked": []
+  },
+  "sea": {
+   "start": [
+    6,
+    17
+   ],
+   "key": "ArrowLeft",
+   "from": [
+    208,
+    544
+   ],
+   "to": [
+    200,
+    544
+   ],
+   "toCell": [
+    6,
+    17
+   ],
+   "events": 9,
+   "eventsInBlockedCells": 0,
+   "sampleBlocked": []
+  },
+  "seaSouth": {
+   "start": [
+    17,
+    25
+   ],
+   "key": "ArrowDown",
+   "from": [
+    560,
+    800
+   ],
+   "to": [
+    560,
+    816
+   ],
+   "toCell": [
+    17,
+    25
+   ],
+   "events": 9,
+   "eventsInBlockedCells": 0,
+   "sampleBlocked": []
+  }
+ },
+ "bubbleAgain": {
+  "A": {
+   "you": [
+    {
+     "rect": [
+      543,
+      72,
+      259,
+      146
+     ],
+     "top": "IMG",
+     "aboveOverlay": true
+    }
+   ],
+   "other": [
+    {
+     "rect": [
+      814,
+      72,
+      259,
+      146
+     ],
+     "top": "IMG",
+     "aboveOverlay": true
+    },
+    {
+     "rect": [
+      814,
+      72,
+      259,
+      146
+     ],
+     "top": "IMG",
+     "aboveOverlay": true
+    }
+   ]
+  },
+  "B": {
+   "you": [
+    {
+     "rect": [
+      543,
+      72,
+      259,
+      146
+     ],
+     "top": "IMG",
+     "aboveOverlay": true
+    }
+   ],
+   "other": [
+    {
+     "rect": [
+      814,
+      72,
+      259,
+      146
+     ],
+     "top": "IMG",
+     "aboveOverlay": true
+    },
+    {
+     "rect": [
+      814,
+      72,
+      259,
+      146
+     ],
+     "top": "IMG",
+     "aboveOverlay": true
+    }
+   ]
+  },
+  "remoteSeenByA": {
+   "3": {
+    "name": "Bob",
+    "x": 584,
+    "y": 800,
+    "meshX": 584,
+    "meshY": 799.9999999999999,
+    "moving": false,
+    "dir": "down",
+    "up": 1
+   }
+  }
+ },
+ "logsA": []
+}

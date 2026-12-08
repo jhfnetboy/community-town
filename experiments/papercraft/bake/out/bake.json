@@ -1,0 +1,40 @@
+{
+ "url": "http://127.0.0.1:8947/templates/popup-3d/index.html",
+ "cols": 40,
+ "rows": 30,
+ "tile": 32,
+ "upc": 1,
+ "origin": [
+  -18,
+  -23.5
+ ],
+ "pitch": 60,
+ "ss": 2,
+ "settle": 8,
+ "fgHeight": 1.7320508075688767,
+ "hidden": [
+  "life",
+  "hero"
+ ],
+ "anim": {
+  "x": 19,
+  "y": 17,
+  "w": 6,
+  "h": 8,
+  "frames": 6,
+  "period": 1.6666666666666667,
+  "frameMs": 278,
+  "meanStepDiff": 4.602,
+  "loopSeamDiff": 5.585
+ },
+ "pieces": 359,
+ "buildMs": 8227,
+ "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+ "bakeMs": 21655,
+ "bytes": {
+  "anim-fg.png": 88521,
+  "anim.png": 135839,
+  "base.png": 842035,
+  "fg.png": 222331
+ }
+}

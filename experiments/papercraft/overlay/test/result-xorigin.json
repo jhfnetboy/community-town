@@ -1,0 +1,38 @@
+[
+ {
+  "mode": "full",
+  "keys": "prevent",
+  "ready": false,
+  "error": "timeout"
+ },
+ {
+  "mode": "full",
+  "keys": "focus",
+  "ready": false,
+  "error": "timeout"
+ },
+ {
+  "mode": "full",
+  "keys": "dispatch",
+  "ready": false,
+  "error": "timeout"
+ },
+ {
+  "mode": "embedded",
+  "keys": "prevent",
+  "ready": false,
+  "error": "timeout"
+ },
+ {
+  "mode": "embedded",
+  "keys": "focus",
+  "ready": false,
+  "error": "timeout"
+ },
+ {
+  "mode": "embedded",
+  "keys": "dispatch",
+  "ready": false,
+  "error": "timeout"
+ }
+]

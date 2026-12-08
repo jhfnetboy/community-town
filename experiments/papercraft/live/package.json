@@ -1,0 +1,9 @@
+{
+  "name": "paper-live-experiment",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@workadventure/upload-maps": "^1.8.1",
+    "playwright": "1.65.2"
+  }
+}

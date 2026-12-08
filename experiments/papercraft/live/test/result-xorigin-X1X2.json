@@ -1,0 +1,98 @@
+[
+ {
+  "tutorialMarkedAndReloaded": true,
+  "name": "X1-all-on-tunnel",
+  "path": "/_/global/eyes-encryption-prospect-colors.trycloudflare.com/island.tmj#keys=prevent",
+  "ready": true,
+  "error": null,
+  "iframeInfo": [
+   {
+    "src": "https://eyes-encryption-prospect-colors.trycloudflare.com/overlay.html?keys=prevent&ox=-1600&oy=-1600",
+    "sandbox": null,
+    "allow": null
+   }
+  ],
+  "frames": [
+   "https://often-priced-then-monster.trycloudflare.com/_/global/eyes-encryption-prospect-colors.tryclou",
+   "about:srcdoc",
+   "https://eyes-encryption-prospect-colors.trycloudflare.com/overlay.html?keys=prevent&ox=-1600&oy=-160"
+  ],
+  "mapUrl": "https://often-priced-then-monster.trycloudflare.com/_/global/eyes-encryption-prospect-colors.trycloudflare.com/island.tmj#keys=prevent",
+  "overlayOrigin": "https://eyes-encryption-prospect-colors.trycloudflare.com",
+  "namesHidden": "cross-origin: SecurityError: Failed to read a named property 'document' from 'Window': Blocked a frame with origin \"https://eyes-encry",
+  "click": {
+   "client": {
+    "x": 913,
+    "y": 492
+   },
+   "topElement": "IFRAME",
+   "recorded": [
+    {
+     "px": 784,
+     "py": 560,
+     "result": {
+      "x": 784,
+      "y": 544,
+      "cancelled": false
+     }
+    }
+   ]
+  },
+  "arrowDx": -108,
+  "nameTagsVisibleInWA": 1,
+  "requestFailed": [],
+  "console": [
+   "[paper-live] ready in 3460 ms; names hidden: cross-origin: SecurityError: Failed to read a named property 'document' from 'Window': Blocked a frame with origin \"https://eyes-encry",
+   "[paper-live] map script ready, mode = embedded",
+   "[paper-live] ready in 2819 ms; names hidden: cross-origin: SecurityError: Failed to read a named property 'document' from 'Window': Blocked a frame with origin \"https://eyes-encry"
+  ]
+ },
+ {
+  "tutorialMarkedAndReloaded": true,
+  "name": "X2-overlay-from-play-origin",
+  "path": "/_/global/eyes-encryption-prospect-colors.trycloudflare.com/island.tmj#keys=prevent&ov=https%3A%2F%2Foften-priced-then-monster.trycloudflare.com%2Fmap-storage%2",
+  "ready": true,
+  "error": null,
+  "iframeInfo": [
+   {
+    "src": "https://often-priced-then-monster.trycloudflare.com/map-storage/paperlive/overlay.html?keys=prevent&ox=-1600&oy=-1600",
+    "sandbox": null,
+    "allow": null
+   }
+  ],
+  "frames": [
+   "https://often-priced-then-monster.trycloudflare.com/_/global/eyes-encryption-prospect-colors.tryclou",
+   "about:srcdoc",
+   "https://often-priced-then-monster.trycloudflare.com/map-storage/paperlive/overlay.html?keys=prevent&"
+  ],
+  "mapUrl": "https://often-priced-then-monster.trycloudflare.com/_/global/eyes-encryption-prospect-colors.trycloudflare.com/island.tmj#keys=prevent&ov=ht",
+  "overlayOrigin": "https://often-priced-then-monster.trycloudflare.com",
+  "namesHidden": true,
+  "click": {
+   "client": {
+    "x": 913,
+    "y": 492
+   },
+   "topElement": "IFRAME",
+   "recorded": [
+    {
+     "px": 784,
+     "py": 560,
+     "result": {
+      "x": 784,
+      "y": 544,
+      "cancelled": false
+     }
+    }
+   ]
+  },
+  "arrowDx": -102,
+  "nameTagsVisibleInWA": 0,
+  "requestFailed": [],
+  "console": [
+   "[paper-live] ready in 3547 ms; names hidden: true",
+   "[paper-live] map script ready, mode = embedded",
+   "[paper-live] ready in 2166 ms; names hidden: true"
+  ]
+ }
+]

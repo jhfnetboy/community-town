@@ -1,0 +1,20 @@
+import { launch, enter, waitOverlay, SHOTS, sleep } from "./lib.mjs";
+const mode = process.argv[2] || "full";
+const b = await launch();
+const A = await enter(b, "Alice", `/~/paperoverlay/paper-a.wam#mode=${mode}`, { log: true });
+await A.page.screenshot({ path: SHOTS + `explore-${mode}-0.png` });
+const ov = await waitOverlay(A.page);
+console.log("overlay", ov.ready, ov.error, ov.frame && ov.frame.url());
+await sleep(3000);
+await A.page.screenshot({ path: SHOTS + `explore-${mode}-1.png` });
+console.log(A.logs.join("\n"));
+console.log(await A.page.evaluate(() => {
+    const out = {};
+    out.buttons = [...document.querySelectorAll("button")].filter((b) => b.getBoundingClientRect().width > 0).map((b) => (b.textContent || "").trim().slice(0, 30) + "|" + (b.getAttribute("data-testid") || b.id || "")).slice(0, 60);
+    out.iframes = [...document.querySelectorAll("iframe")].map((f) => ({ src: (f.src || "srcdoc").slice(0, 120), id: f.id, sandbox: f.getAttribute("sandbox"), rect: JSON.stringify(f.getBoundingClientRect()), pe: getComputedStyle(f).pointerEvents, vis: getComputedStyle(f).display }));
+    const pts = { center: [640, 400], top: [640, 30], topLeft: [60, 30], topRight: [1220, 30], bottom: [640, 770] };
+    out.hit = Object.fromEntries(Object.entries(pts).map(([k, [x, y]]) => { const e = document.elementFromPoint(x, y); return [k, e ? e.tagName + "#" + e.id + "." + String(e.className).slice(0, 60) : null]; }));
+    return out;
+}));
+if (ov.frame) console.log(await ov.frame.evaluate(() => ({ gl: __paper.gl, fps: __paper.fps, self: __paper.self, selfMesh: __paper.selfMesh, err: __paper.error })));
+await b.close();

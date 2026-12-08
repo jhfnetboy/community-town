@@ -1,0 +1,114 @@
+[
+ {
+  "name": "X1-all-on-tunnel",
+  "path": "/_/global/eyes-encryption-prospect-colors.trycloudflare.com/island.tmj#keys=prevent",
+  "ready": true,
+  "error": null,
+  "iframeInfo": [
+   {
+    "src": "https://eyes-encryption-prospect-colors.trycloudflare.com/overlay.html?keys=prevent&ox=-1600&oy=-1600",
+    "sandbox": null,
+    "allow": null
+   }
+  ],
+  "frames": [
+   "https://often-priced-then-monster.trycloudflare.com/_/global/eyes-encryption-prospect-colors.tryclou",
+   "about:srcdoc",
+   "https://eyes-encryption-prospect-colors.trycloudflare.com/overlay.html?keys=prevent&ox=-1600&oy=-160"
+  ],
+  "mapUrl": "https://often-priced-then-monster.trycloudflare.com/_/global/eyes-encryption-prospect-colors.trycloudflare.com/island.tmj#keys=prevent",
+  "overlayOrigin": "https://eyes-encryption-prospect-colors.trycloudflare.com",
+  "namesHidden": "cross-origin: SecurityError: Failed to read a named property 'document' from 'Window': Blocked a frame with origin \"https://eyes-encry",
+  "click": {
+   "client": {
+    "x": 913,
+    "y": 492
+   },
+   "topElement": "DIV",
+   "recorded": []
+  },
+  "arrowDx": -102,
+  "nameTagsVisibleInWA": 1,
+  "requestFailed": [],
+  "console": [
+   "[paper-live] ready in 3299 ms; names hidden: cross-origin: SecurityError: Failed to read a named property 'document' from 'Window': Blocked a frame with origin \"https://eyes-encry"
+  ]
+ },
+ {
+  "name": "X2-overlay-from-play-origin",
+  "path": "/_/global/eyes-encryption-prospect-colors.trycloudflare.com/island.tmj#keys=prevent&ov=https%3A%2F%2Foften-priced-then-monster.trycloudflare.com%2Fmap-storage%2",
+  "ready": true,
+  "error": null,
+  "iframeInfo": [
+   {
+    "src": "https://often-priced-then-monster.trycloudflare.com/map-storage/paperlive/overlay.html?keys=prevent&ox=-1600&oy=-1600",
+    "sandbox": null,
+    "allow": null
+   }
+  ],
+  "frames": [
+   "https://often-priced-then-monster.trycloudflare.com/_/global/eyes-encryption-prospect-colors.tryclou",
+   "about:srcdoc",
+   "https://often-priced-then-monster.trycloudflare.com/map-storage/paperlive/overlay.html?keys=prevent&"
+  ],
+  "mapUrl": "https://often-priced-then-monster.trycloudflare.com/_/global/eyes-encryption-prospect-colors.trycloudflare.com/island.tmj#keys=prevent&ov=ht",
+  "overlayOrigin": "https://often-priced-then-monster.trycloudflare.com",
+  "namesHidden": true,
+  "click": {
+   "client": {
+    "x": 913,
+    "y": 492
+   },
+   "topElement": "DIV",
+   "recorded": []
+  },
+  "arrowDx": -102,
+  "nameTagsVisibleInWA": 0,
+  "requestFailed": [],
+  "console": [
+   "[paper-live] ready in 3335 ms; names hidden: true"
+  ]
+ },
+ {
+  "name": "X3-overlay-http-localhost",
+  "path": "/~/paperlive/island.wam#keys=prevent&ov=http%3A%2F%2Flocalhost%3A8941%2Foverlay.html",
+  "ready": false,
+  "error": "timeout",
+  "iframeInfo": [
+   {
+    "src": "http://localhost:8941/overlay.html?keys=prevent&ox=-1600&oy=-1600",
+    "sandbox": null,
+    "allow": null
+   }
+  ],
+  "frames": [
+   "https://often-priced-then-monster.trycloudflare.com/~/paperlive/island.wam#keys=prevent&ov=http%3A%2",
+   "about:srcdoc",
+   "chrome-error://chromewebdata/"
+  ],
+  "mapUrl": "https://often-priced-then-monster.trycloudflare.com/~/paperlive/island.wam#keys=prevent&ov=http%3A%2F%2Flocalhost%3A8941%2Foverlay.html",
+  "requestFailed": [],
+  "console": []
+ },
+ {
+  "name": "X4-overlay-http-127",
+  "path": "/~/paperlive/island.wam#keys=prevent&ov=http%3A%2F%2F127.0.0.1%3A8941%2Foverlay.html",
+  "ready": false,
+  "error": "timeout",
+  "iframeInfo": [
+   {
+    "src": "http://127.0.0.1:8941/overlay.html?keys=prevent&ox=-1600&oy=-1600",
+    "sandbox": null,
+    "allow": null
+   }
+  ],
+  "frames": [
+   "https://often-priced-then-monster.trycloudflare.com/~/paperlive/island.wam#keys=prevent&ov=http%3A%2",
+   "about:srcdoc",
+   "chrome-error://chromewebdata/"
+  ],
+  "mapUrl": "https://often-priced-then-monster.trycloudflare.com/~/paperlive/island.wam#keys=prevent&ov=http%3A%2F%2F127.0.0.1%3A8941%2Foverlay.html",
+  "requestFailed": [],
+  "console": []
+ }
+]

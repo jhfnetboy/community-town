@@ -1,0 +1,150 @@
+[
+ {
+  "cfg": "mode=off",
+  "throttle": 4,
+  "view": "1280x800",
+  "phase": "idle",
+  "knobs": null,
+  "pageFps": 60,
+  "overlayFps": null,
+  "mainThreadBusyPct": 7.5,
+  "rendererPct": 82.3,
+  "gpuPct": 13.3,
+  "cpuTotalPct": 96.1,
+  "jsHeapMB": 21.4
+ },
+ {
+  "cfg": "mode=off",
+  "throttle": 4,
+  "view": "1280x800",
+  "phase": "walking",
+  "knobs": null,
+  "pageFps": 59.9,
+  "overlayFps": null,
+  "mainThreadBusyPct": 17.9,
+  "rendererPct": 85.9,
+  "gpuPct": 13.5,
+  "cpuTotalPct": 100.4,
+  "jsHeapMB": 22.2
+ },
+ {
+  "cfg": "default",
+  "throttle": 4,
+  "view": "1280x800",
+  "phase": "idle",
+  "knobs": {
+   "pr": 1,
+   "pixelRatio": 1.5,
+   "shadow": true,
+   "blur": 10,
+   "dist": 30
+  },
+  "pageFps": 60,
+  "overlayFps": 60,
+  "mainThreadBusyPct": 74.1,
+  "rendererPct": 99.6,
+  "gpuPct": 31.1,
+  "cpuTotalPct": 131.5,
+  "jsHeapMB": 44.8
+ },
+ {
+  "cfg": "default",
+  "throttle": 4,
+  "view": "1280x800",
+  "phase": "walking",
+  "knobs": {
+   "pr": 1,
+   "pixelRatio": 1.5,
+   "shadow": true,
+   "blur": 10,
+   "dist": 30
+  },
+  "pageFps": 59.9,
+  "overlayFps": 59.8,
+  "mainThreadBusyPct": 92.4,
+  "rendererPct": 107,
+  "gpuPct": 37.4,
+  "cpuTotalPct": 145.9,
+  "jsHeapMB": 59.2
+ },
+ {
+  "cfg": "shadow=0&blur=0",
+  "throttle": 4,
+  "view": "1280x800",
+  "phase": "idle",
+  "knobs": {
+   "pr": 1,
+   "pixelRatio": 1.5,
+   "shadow": false,
+   "blur": 0,
+   "dist": 30
+  },
+  "pageFps": 59.9,
+  "overlayFps": 60,
+  "mainThreadBusyPct": 45,
+  "rendererPct": 92,
+  "gpuPct": 26.1,
+  "cpuTotalPct": 118.8,
+  "jsHeapMB": 56.1
+ },
+ {
+  "cfg": "shadow=0&blur=0",
+  "throttle": 4,
+  "view": "1280x800",
+  "phase": "walking",
+  "knobs": {
+   "pr": 1,
+   "pixelRatio": 1.5,
+   "shadow": false,
+   "blur": 0,
+   "dist": 30
+  },
+  "pageFps": 60,
+  "overlayFps": 60,
+  "mainThreadBusyPct": 65.6,
+  "rendererPct": 100.3,
+  "gpuPct": 32.4,
+  "cpuTotalPct": 134.2,
+  "jsHeapMB": 59
+ },
+ {
+  "cfg": "pr=0.6&shadow=0&blur=0",
+  "throttle": 4,
+  "view": "1280x800",
+  "phase": "idle",
+  "knobs": {
+   "pr": 0.6,
+   "pixelRatio": 0.8999999999999999,
+   "shadow": false,
+   "blur": 0,
+   "dist": 30
+  },
+  "pageFps": 60,
+  "overlayFps": 60,
+  "mainThreadBusyPct": 45,
+  "rendererPct": 92,
+  "gpuPct": 25.7,
+  "cpuTotalPct": 118.4,
+  "jsHeapMB": 55.5
+ },
+ {
+  "cfg": "pr=0.6&shadow=0&blur=0",
+  "throttle": 4,
+  "view": "1280x800",
+  "phase": "walking",
+  "knobs": {
+   "pr": 0.6,
+   "pixelRatio": 0.8999999999999999,
+   "shadow": false,
+   "blur": 0,
+   "dist": 30
+  },
+  "pageFps": 60,
+  "overlayFps": 60,
+  "mainThreadBusyPct": 64.9,
+  "rendererPct": 99.9,
+  "gpuPct": 32,
+  "cpuTotalPct": 133.2,
+  "jsHeapMB": 58.7
+ }
+]

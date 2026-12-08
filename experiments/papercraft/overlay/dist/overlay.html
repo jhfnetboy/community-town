@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>paper overlay</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #cfe8f5; }
+  #view { position: absolute; inset: 0; overflow: hidden; }
+  canvas { display: block; width: 100%; height: 100%; }
+  #hud { position: absolute; left: 8px; bottom: 8px; font: 11px/1.3 monospace; color: #123; background: #ffffffb0; padding: 4px 6px; border-radius: 4px; pointer-events: none; white-space: pre; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }
+</script>
+</head>
+<body>
+<div id="view"><div id="hud">loading…</div></div>
+<script type="module">
+import * as THREE from "three";
+
+// ---------- test hooks (read by the Playwright script) ----------
+const T = (window.__paper = {
+    ready: false, error: null,
+    self: null,                 // last onPlayerMove event (+ t)
+    selfEvents: [],             // { t, x, y, moving, direction }
+    remoteEvents: [],           // { t, id, x, y }
+    remotes: {},                // id -> { name, x, y, meshX, meshZ, moving, dir }
+    selfMesh: null,             // { x, z }
+    clicks: [],                 // { t, px, py, result }
+    keys: [],                   // keydown seen by the overlay document
+    fps: 0, frames: 0,
+    camera: null,               // last WA camera worldView
+    gl: null,
+});
+const hash = Object.fromEntries(new URLSearchParams(location.hash.slice(1)));
+const KEYS = hash.keys || "prevent";
+const MODE = hash.mode || "full";
+const view = document.getElementById("view");
+
+// ---------- load the WA iframe API from the play origin (the page that embeds us) ----------
+const playOrigin = (location.ancestorOrigins && location.ancestorOrigins[0]) || (document.referrer ? new URL(document.referrer).origin : location.origin);
+await new Promise((res, rej) => {
+    const s = document.createElement("script");
+    s.src = playOrigin + "/iframe_api.js";
+    s.onload = res; s.onerror = () => rej(new Error("iframe_api.js failed to load from " + playOrigin));
+    document.head.appendChild(s);
+}).catch((e) => { T.error = String(e); throw e; });
+
+const TILE = 32;
+const hud = document.getElementById("hud");
+
+try {
+    await WA.onInit();
+    const map = await WA.room.getTiledMap();
+    const W = map.width, H = map.height;
+
+    // ---------- three scene: 1 world unit = 1 tile, map (px,py) -> (x = px/32, z = py/32) ----------
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    view.prepend(renderer.domElement);
+    const gl = renderer.getContext();
+    const dbg = gl.getExtension("WEBGL_debug_renderer_info");
+    T.gl = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : "unknown";
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0xcfe8f5);
+    const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 200);
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x8899aa, 1.1));
+    const sun = new THREE.DirectionalLight(0xffffff, 1.2); sun.position.set(5, 12, 4); scene.add(sun);
+
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(W, H), new THREE.MeshLambertMaterial({ color: 0xf3ead7 }));
+    ground.rotation.x = -Math.PI / 2; ground.position.set(W / 2, 0, H / 2); scene.add(ground);
+    const grid = new THREE.GridHelper(Math.max(W, H), Math.max(W, H), 0xc9bfa8, 0xddd3bd);
+    grid.position.set(Math.max(W, H) / 2, 0.01, Math.max(W, H) / 2); scene.add(grid);
+
+    const layers = [];
+    (function walk(ls) { for (const l of ls) { if (l.type === "group") walk(l.layers); else layers.push(l); } })(map.layers);
+    const tilesOf = (pred) => {
+        const out = [];
+        for (const l of layers) if (l.type === "tilelayer" && pred(l) && Array.isArray(l.data))
+            l.data.forEach((g, i) => { if (g) out.push([i % W, Math.floor(i / W)]); });
+        return out;
+    };
+    const hasProp = (l, n) => (l.properties || []).some((p) => p.name === n);
+    const walls = tilesOf((l) => l.name === "collisions");
+    const boxes = new THREE.InstancedMesh(new THREE.BoxGeometry(0.96, 1, 0.96), new THREE.MeshLambertMaterial({ color: 0xb7a58a }), walls.length);
+    const m4 = new THREE.Matrix4();
+    walls.forEach(([x, y], i) => boxes.setMatrixAt(i, m4.makeTranslation(x + 0.5, 0.5, y + 0.5)));
+    scene.add(boxes);
+    const exits = tilesOf((l) => hasProp(l, "exitUrl"));
+    const exitMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.06, 1), new THREE.MeshLambertMaterial({ color: 0x3fb37f }), exits.length);
+    exits.forEach(([x, y], i) => exitMesh.setMatrixAt(i, m4.makeTranslation(x + 0.5, 0.03, y + 0.5)));
+    scene.add(exitMesh);
+
+    function makePaper(name, color) {
+        const c = document.createElement("canvas"); c.width = 128; c.height = 192;
+        const g = c.getContext("2d");
+        g.fillStyle = "#fffdf6"; g.fillRect(0, 0, 128, 192);
+        g.strokeStyle = "#333"; g.lineWidth = 6; g.strokeRect(3, 3, 122, 186);
+        g.fillStyle = color; g.beginPath(); g.arc(64, 80, 30, 0, 7); g.fill(); g.fillRect(40, 112, 48, 50);
+        g.fillStyle = "#111"; g.font = "bold 22px sans-serif"; g.textAlign = "center"; g.fillText(name.slice(0, 9), 64, 32);
+        const mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 1.35),
+            new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), side: THREE.DoubleSide }));
+        const grp = new THREE.Group(); mesh.position.y = 0.675; grp.add(mesh);
+        scene.add(grp);
+        return grp;
+    }
+    const toWorld = (p) => ({ x: p.x / TILE, z: p.y / TILE });
+
+    // ---------- self ----------
+    const p0 = await WA.player.getPosition();
+    const selfTarget = toWorld(p0);
+    const selfMesh = makePaper(WA.player.name || "me", "#e4572e");
+    selfMesh.position.set(selfTarget.x, 0, selfTarget.z);
+    let selfMoving = false;
+    WA.player.onPlayerMove((e) => {
+        Object.assign(selfTarget, toWorld(e)); selfMoving = e.moving;
+        T.self = { t: Date.now(), x: e.x, y: e.y, moving: e.moving, direction: e.direction };
+        T.selfEvents.push(T.self); if (T.selfEvents.length > 600) T.selfEvents.shift();
+    });
+
+    // ---------- other players ----------
+    const remotes = new Map(); // playerId -> { mesh, target, lastT, moving, dir }
+    const addRemote = (pl) => {
+        if (remotes.has(pl.playerId)) return;
+        const mesh = makePaper(pl.name, "#3d6fd6");
+        const t = toWorld(pl.position); mesh.position.set(t.x, 0, t.z);
+        remotes.set(pl.playerId, { mesh, target: t, lastT: 0, moving: false, dir: "down", name: pl.name });
+    };
+    await WA.players.configureTracking({ players: true, movement: true });
+    for (const pl of WA.players.list()) addRemote(pl);
+    WA.players.onPlayerEnters.subscribe(addRemote);
+    WA.players.onPlayerLeaves.subscribe((pl) => {
+        const r = remotes.get(pl.playerId); if (!r) return;
+        scene.remove(r.mesh); remotes.delete(pl.playerId); delete T.remotes[pl.playerId];
+    });
+    // NB: a getter in v1.35.3 (docs/api-players.md wrongly shows it as a method call)
+    WA.players.onPlayerMoves.subscribe((ev) => {
+        addRemote(ev.player);
+        const r = remotes.get(ev.player.playerId);
+        const dx = ev.newPosition.x - ev.oldPosition.x, dy = ev.newPosition.y - ev.oldPosition.y;
+        // The API only gives x/y for remote players: derive facing + walking from the delta.
+        if (dx || dy) r.dir = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "right" : "left") : (dy > 0 ? "down" : "top");
+        r.target = toWorld(ev.newPosition); r.lastT = performance.now(); r.moving = true;
+        T.remoteEvents.push({ t: Date.now(), id: ev.player.playerId, x: ev.newPosition.x, y: ev.newPosition.y });
+        if (T.remoteEvents.length > 600) T.remoteEvents.shift();
+    });
+
+    // WA's own camera (only observed here: it decides which remote players we are told about)
+    // In "embedded" mode this page is an in-map iframe (1 iframe CSS px = 1 game px) fixed to the map at (ox, oy):
+    // WA scrolls/zooms it together with its own camera. We keep the canvas glued to the part WA currently shows.
+    const OX = Number(hash.ox || 0), OY = Number(hash.oy || 0), PAD = 48;
+    let bufScale = 1;
+    T.cameraEvents = [];
+    WA.camera.onCameraUpdate().subscribe((v) => {
+        T.camera = v; T.cameraEvents.push(Date.now()); if (T.cameraEvents.length > 600) T.cameraEvents.shift();
+        if (MODE !== "embedded") return;
+        view.style.inset = "auto";
+        view.style.left = v.x - OX - PAD + "px"; view.style.top = v.y - OY - PAD + "px";
+        view.style.width = v.width + 2 * PAD + "px"; view.style.height = v.height + 2 * PAD + "px";
+        const z = v.zoom || 1;
+        if (z !== bufScale || view.clientWidth !== lastW || view.clientHeight !== lastH) { bufScale = z; resize(); }
+    });
+
+    // ---------- input: click ground -> map pixels -> WA.player.moveTo ----------
+    const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+    const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), hit = new THREE.Vector3();
+    const marker = new THREE.Mesh(new THREE.RingGeometry(0.2, 0.32, 24), new THREE.MeshBasicMaterial({ color: 0xe4572e, side: THREE.DoubleSide }));
+    marker.rotation.x = -Math.PI / 2; marker.visible = false; scene.add(marker);
+    const cv = renderer.domElement;
+    // Keyboard strategy "prevent": cancelling mousedown stops the browser from moving focus into this iframe,
+    // so the WorkAdventure page keeps receiving the keyboard.
+    cv.addEventListener("mousedown", (ev) => { if (KEYS === "prevent") ev.preventDefault(); });
+    const refocus = () => { if (KEYS === "focus") { try { window.parent.focus(); } catch (e) { T.focusError = String(e); } } };
+    cv.addEventListener("click", () => { refocus(); setTimeout(refocus, 0); });
+    cv.addEventListener("pointerdown", (ev) => {
+        ndc.set((ev.offsetX / cv.clientWidth) * 2 - 1, -(ev.offsetY / cv.clientHeight) * 2 + 1);
+        ray.setFromCamera(ndc, camera);
+        if (!ray.ray.intersectPlane(plane, hit)) return;
+        const px = Math.round(hit.x * TILE), py = Math.round(hit.z * TILE);
+        if (px < 0 || py < 0 || px >= W * TILE || py >= H * TILE) return;
+        marker.position.set(hit.x, 0.02, hit.z); marker.visible = true;
+        const rec = { t: Date.now(), px, py, result: null }; T.clicks.push(rec);
+        WA.player.moveTo(px, py).then((r) => { rec.result = r; rec.tDone = Date.now(); marker.visible = false; })
+            .catch((e) => { rec.result = { error: String(e) }; marker.visible = false; });
+    });
+
+    // ---------- keyboard ----------
+    // "dispatch": re-fire key events on the parent window (only possible when overlay and play share an origin).
+    const fwd = (type) => (ev) => {
+        if (type === "keydown") T.keys.push({ t: Date.now(), key: ev.key });
+        if (KEYS !== "dispatch") return;
+        try {
+            const P = window.parent;
+            P.dispatchEvent(new P.KeyboardEvent(type, { key: ev.key, code: ev.code, keyCode: ev.keyCode, which: ev.which, bubbles: true }));
+        } catch (e) { T.dispatchError = String(e); }
+    };
+    window.addEventListener("keydown", fwd("keydown"));
+    window.addEventListener("keyup", fwd("keyup"));
+
+    // ---------- render loop ----------
+    var lastW = 0, lastH = 0;
+    function resize() {
+        lastW = view.clientWidth; lastH = view.clientHeight;
+        if (!lastW || !lastH) return;
+        renderer.setPixelRatio(Math.min(devicePixelRatio, 2) * bufScale);
+        renderer.setSize(lastW, lastH, false); camera.aspect = lastW / lastH; camera.updateProjectionMatrix();
+    }
+    const camOffset = new THREE.Vector3(0, 9, 8.5);
+    addEventListener("resize", resize); resize();
+    let last = performance.now(), fpsT = last, fpsN = 0;
+    const approach = (mesh, target, dt) => {
+        // exponential smoothing toward the last reported position (events arrive ~every 200 ms)
+        const k = 1 - Math.exp(-dt / 0.09);
+        mesh.position.x += (target.x - mesh.position.x) * k;
+        mesh.position.z += (target.z - mesh.position.z) * k;
+    };
+    renderer.setAnimationLoop((now) => {
+        const dt = Math.min(0.1, (now - last) / 1000); last = now;
+        approach(selfMesh, selfTarget, dt);
+        selfMesh.children[0].position.y = 0.675 + (selfMoving ? Math.abs(Math.sin(now / 90)) * 0.08 : 0);
+        for (const [id, r] of remotes) {
+            if (r.moving && now - r.lastT > 350) r.moving = false; // no "stopped" event for remotes: time out
+            approach(r.mesh, r.target, dt);
+            r.mesh.children[0].position.y = 0.675 + (r.moving ? Math.abs(Math.sin(now / 90)) * 0.08 : 0);
+            T.remotes[id] = { name: r.name, x: r.target.x * TILE, y: r.target.z * TILE, meshX: r.mesh.position.x * TILE, meshY: r.mesh.position.z * TILE, moving: r.moving, dir: r.dir };
+        }
+        T.selfMesh = { x: selfMesh.position.x * TILE, y: selfMesh.position.z * TILE };
+        camera.position.copy(selfMesh.position).add(camOffset);
+        camera.lookAt(selfMesh.position.x, 0.5, selfMesh.position.z);
+        renderer.render(scene, camera);
+        T.frames++; fpsN++;
+        if (now - fpsT >= 1000) {
+            T.fps = Math.round((fpsN * 1000) / (now - fpsT)); fpsT = now; fpsN = 0;
+            hud.textContent = `three overlay  ${T.fps} fps  players ${remotes.size + 1}\nself ${Math.round(selfTarget.x * TILE)},${Math.round(selfTarget.z * TILE)}  keys=${KEYS} mode=${MODE}`;
+        }
+    });
+    // helper for the test: project a map pixel position to overlay client coordinates
+    T.project = (px, py) => {
+        const v = new THREE.Vector3(px / TILE, 0, py / TILE).project(camera);
+        // coordinates inside this iframe's document (CSS px)
+        return { x: view.offsetLeft + (v.x + 1) / 2 * view.clientWidth, y: view.offsetTop + (1 - v.y) / 2 * view.clientHeight };
+    };
+    T.ready = true;
+} catch (e) {
+    T.error = String(e && e.stack || e);
+    hud.textContent = "overlay error: " + T.error;
+    console.error("[paper-overlay]", e);
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,12 @@
+{
+  "name": "paper-island",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "serve": "python3 -m http.server 8765 --bind 127.0.0.1",
+    "shots": "node tools/shoot.mjs"
+  },
+  "devDependencies": {
+    "playwright": "^1.65.2"
+  }
+}

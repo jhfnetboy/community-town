@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>晨光小岛 · 立体纸艺社区小岛</title>
+<link rel="icon" href="data:,">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #8fc0c2; }
+  canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+  .hint { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); font: 13px/1.3 "PingFang SC", "Hiragino Sans GB", sans-serif;
+          color: #fff8e8; opacity: .88; letter-spacing: .04em; pointer-events: none; text-shadow: 0 1px 3px #2f5560; white-space: nowrap; }
+</style>
+<!-- three r187 from the CDN (needs network); "papercraft/" is the vendored Papercraft kit (vendor/lib, MIT, commit 30e9aaf) -->
+<script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js", "papercraft/": "./vendor/" } }</script>
+</head>
+<body>
+<div class="hint" id="hint">点击：把小岛折平 / 重新弹起 · 拖动：环顾 · 加 ?view=top 看正上方俯视</div>
+<!-- harness.js is Papercraft's fixed 3D harness (unchanged); scene.js is this island; layout.js holds the coordinates.
+     URL: ?view=top (orthographic, straight down, no depth of field, frames the 40 x 30 cells exactly),
+     ?capture (no hint), ?size=1600x1200, ?ss=2, ?mood=golden|dusk|night, ?diag=key -->
+<script type="module" src="./scene.js"></script>
+</body>
+</html>

@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>晨光小岛 · live overlay</title>
+<link rel="icon" href="data:,">
+<style>
+  html { margin: 0; overflow: hidden; background: #8fc4d0; }
+  body { margin: 0; position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: hidden; background: #8fc4d0; }
+  canvas { display: block; touch-action: none; }
+  #hud { position: absolute; left: 8px; bottom: 8px; z-index: 3; font: 11px/1.3 monospace; color: #123; background: #ffffffb0; padding: 4px 6px; border-radius: 4px; pointer-events: none; white-space: pre; display: none; }
+</style>
+<!-- three r187 (CDN) as the island uses it; "papercraft/" = the vendored Papercraft kit copied from ../island -->
+<script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js", "papercraft/": "./island/vendor/" } }</script>
+</head>
+<body>
+<div id="hud"></div>
+<script type="module" src="./live.js"></script>
+</body>
+</html>

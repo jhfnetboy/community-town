@@ -1,0 +1,4 @@
+{
+ "exits": [{ "name": "to-island-demo", "url": "/~/towns/island-demo.wam#entry-1", "cells": [[38, 12], [38, 13]] }],
+ "entries": [{ "name": "from-island-demo", "cells": [[35, 12], [36, 12], [35, 13], [36, 13]] }]
+}

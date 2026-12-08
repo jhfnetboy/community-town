@@ -1,0 +1,318 @@
+{
+ "overlayReady": {
+  "A": true,
+  "B": true,
+  "errA": null,
+  "errB": null
+ },
+ "gl": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+ "iframeRect": {
+  "x": 335,
+  "y": 72,
+  "w": 946,
+  "h": 728,
+  "scale": 1
+ },
+ "waCamera": {
+  "x": -90.12846374511719,
+  "y": -115.53125,
+  "width": 854,
+  "height": 534,
+  "zoom": 1.5
+ },
+ "remotesSeenByB_initial": {
+  "2": {
+   "name": "Alice",
+   "x": 304,
+   "y": 336,
+   "meshX": 304,
+   "meshY": 336,
+   "moving": false,
+   "dir": "down"
+  }
+ },
+ "remotesSeenByA_initial": {
+  "3": {
+   "name": "Bob",
+   "x": 304,
+   "y": 336,
+   "meshX": 304,
+   "meshY": 336,
+   "moving": false,
+   "dir": "down"
+  }
+ },
+ "hitTest": {
+  "center": "IFRAME#ui-website-cc19edfb-",
+  "chatBtn": null,
+  "userList": null,
+  "mic": {
+   "rect": [
+    623,
+    16,
+    40,
+    40
+   ],
+   "reachable": true
+  },
+  "cam": {
+   "rect": [
+    671,
+    16,
+    40,
+    40
+   ],
+   "reachable": true
+  },
+  "z": [
+   "game:z=auto,pe=auto",
+   "chat:z=2000,pe=auto",
+   "main-layout:z=10,pe=none",
+   "ui-website-container:z=180,pe=none"
+  ]
+ },
+ "chatAutoOpened": true,
+ "iframeRectChatOpen": {
+  "x": 335,
+  "y": 72,
+  "w": 946,
+  "h": 728,
+  "scale": 1
+ },
+ "iframeRectChatClosed": {
+  "x": 0,
+  "y": 96,
+  "w": 1281,
+  "h": 704,
+  "scale": 1
+ },
+ "keys": [
+  {
+   "label": "fresh load, overlay never clicked",
+   "topActiveElement": "BODY",
+   "overlaySawKeys": 0,
+   "dx": 105,
+   "moved": true
+  },
+  {
+   "label": "after overlay click, keys=none",
+   "topActiveElement": "IFRAME",
+   "overlaySawKeys": 1,
+   "dx": 0,
+   "moved": false,
+   "focusErr": null
+  },
+  {
+   "label": "after overlay click, keys=prevent",
+   "topActiveElement": "BODY",
+   "overlaySawKeys": 0,
+   "dx": 102,
+   "moved": true,
+   "focusErr": null
+  },
+  {
+   "label": "after overlay click, keys=focus",
+   "topActiveElement": "BODY",
+   "overlaySawKeys": 0,
+   "dx": 105,
+   "moved": true,
+   "focusErr": null
+  },
+  {
+   "label": "after overlay click, keys=dispatch",
+   "topActiveElement": "IFRAME",
+   "overlaySawKeys": 1,
+   "dx": 102,
+   "moved": true,
+   "focusErr": null
+  }
+ ],
+ "clickMove": {
+  "target": {
+   "px": 496,
+   "py": 240
+  },
+  "clickClient": {
+   "x": 822,
+   "y": 330
+  },
+  "moveToResult": {
+   "x": 496,
+   "y": 224,
+   "cancelled": false
+  },
+  "walkMs": 1025,
+  "clickToFirstSelfEventMs": 112,
+  "selfEventCount": 10,
+  "selfEventGapMs": {
+   "n": 8,
+   "min": 15,
+   "median": 50,
+   "max": 200,
+   "mean": 92
+  },
+  "selfFinal": {
+   "t": 1796714938835,
+   "x": 496,
+   "y": 224,
+   "moving": false,
+   "direction": "up"
+  },
+  "directionsSeen": [
+   "up",
+   "right"
+  ],
+  "waCameraEventGapMs": {
+   "n": 8,
+   "min": 0,
+   "median": 17,
+   "max": 17,
+   "mean": 14
+  },
+  "remoteEventCount": 10,
+  "remoteEventGapMs": {
+   "n": 9,
+   "min": 0,
+   "median": 130,
+   "max": 244,
+   "mean": 112
+  },
+  "firstSelfMoveToFirstRemoteEventMs": 88,
+  "lastSelfToLastRemoteMs": 181,
+  "remoteFinal": {
+   "t": 1796714939016,
+   "id": 2,
+   "x": 496,
+   "y": 224
+  },
+  "remoteDirsDerived": [
+   "right",
+   "top"
+  ],
+  "bMeshLagPxMax": 14,
+  "samples": [
+   {
+    "t": 1796714937813,
+    "ax": 409,
+    "ay": 336,
+    "bTargetX": 409,
+    "bMeshX": 408,
+    "bMoving": true,
+    "bDir": "right"
+   },
+   {
+    "t": 1796714938221,
+    "ax": 433,
+    "ay": 320,
+    "bTargetX": 426,
+    "bMeshX": 422,
+    "bMoving": true,
+    "bDir": "right"
+   },
+   {
+    "t": 1796714938753,
+    "ax": 496,
+    "ay": 256,
+    "bTargetX": 493,
+    "bMeshX": 485,
+    "bMoving": true,
+    "bDir": "top"
+   },
+   {
+    "t": 1796714939162,
+    "ax": 496,
+    "ay": 224,
+    "bTargetX": 496,
+    "bMeshX": 496,
+    "bMoving": true,
+    "bDir": "top"
+   },
+   {
+    "t": 1796714939573,
+    "ax": 496,
+    "ay": 224,
+    "bTargetX": 496,
+    "bMeshX": 496,
+    "bMoving": false,
+    "bDir": "top"
+   },
+   {
+    "t": 1796714939984,
+    "ax": 496,
+    "ay": 224,
+    "bTargetX": 496,
+    "bMeshX": 496,
+    "bMoving": false,
+    "bDir": "top"
+   },
+   {
+    "t": 1796714940403,
+    "ax": 496,
+    "ay": 224,
+    "bTargetX": 496,
+    "bMeshX": 496,
+    "bMoving": false,
+    "bDir": "top"
+   },
+   {
+    "t": 1796714940820,
+    "ax": 496,
+    "ay": 224,
+    "bTargetX": 496,
+    "bMeshX": 496,
+    "bMoving": false,
+    "bDir": "top"
+   },
+   {
+    "t": 1796714941231,
+    "ax": 496,
+    "ay": 224,
+    "bTargetX": 496,
+    "bMeshX": 496,
+    "bMoving": false,
+    "bDir": "top"
+   },
+   {
+    "t": 1796714941643,
+    "ax": 496,
+    "ay": 224,
+    "bTargetX": 496,
+    "bMeshX": 496,
+    "bMoving": false,
+    "bDir": "top"
+   },
+   {
+    "t": 1796714942052,
+    "ax": 496,
+    "ay": 224,
+    "bTargetX": 496,
+    "bMeshX": 496,
+    "bMoving": false,
+    "bDir": "top"
+   },
+   {
+    "t": 1796714942461,
+    "ax": 496,
+    "ay": 224,
+    "bTargetX": 496,
+    "bMeshX": 496,
+    "bMoving": false,
+    "bDir": "top"
+   }
+  ]
+ },
+ "exit": {
+  "url": "https://often-priced-then-monster.trycloudflare.com/~/paperoverlay/paper-b.wam#from-town-a",
+  "oldOverlayDetachedAfterMs": 1857,
+  "newOverlayReadyAfterMs": 3638,
+  "gapWithoutOverlayMs": 1781,
+  "selfInNewMap": {
+   "x": 656,
+   "y": 144
+  },
+  "bStillSeesA": 0
+ },
+ "logsA": [
+  "[info] Autofocus processing was blocked because a document already has a focused element."
+ ]
+}

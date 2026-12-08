@@ -1,0 +1,110 @@
+[
+ {
+  "mode": "off",
+  "phase": "idle",
+  "pageFps": 60,
+  "overlayFps": null,
+  "mainThreadBusyPct": 3.4,
+  "scriptPct": 2.3,
+  "cpuPctOfOneCore": {
+   "browser": 0,
+   "renderer": 6.5,
+   "GPU": 15.2,
+   "network.mojom.NetworkService": 0,
+   "audio.mojom.AudioService": 0.8,
+   "video_capture.mojom.VideoCaptureService": 0
+  },
+  "jsHeapMB": 25,
+  "cpuTotalPct": 22.5
+ },
+ {
+  "mode": "off",
+  "phase": "walking",
+  "pageFps": 60,
+  "overlayFps": null,
+  "mainThreadBusyPct": 6.4,
+  "scriptPct": 3.6,
+  "cpuPctOfOneCore": {
+   "browser": 0.5,
+   "renderer": 10.9,
+   "GPU": 15.7,
+   "network.mojom.NetworkService": 0.1,
+   "audio.mojom.AudioService": 0.7,
+   "video_capture.mojom.VideoCaptureService": 0
+  },
+  "jsHeapMB": 28.2,
+  "cpuTotalPct": 27.9
+ },
+ {
+  "mode": "full",
+  "phase": "idle",
+  "pageFps": 59.9,
+  "overlayFps": 59.9,
+  "mainThreadBusyPct": 4.3,
+  "scriptPct": 2.9,
+  "cpuPctOfOneCore": {
+   "browser": 0,
+   "renderer": 7.6,
+   "GPU": 17.6,
+   "network.mojom.NetworkService": 0,
+   "audio.mojom.AudioService": 0.8,
+   "video_capture.mojom.VideoCaptureService": 0
+  },
+  "jsHeapMB": 25.4,
+  "cpuTotalPct": 26
+ },
+ {
+  "mode": "full",
+  "phase": "walking",
+  "pageFps": 59.9,
+  "overlayFps": 60,
+  "mainThreadBusyPct": 7.9,
+  "scriptPct": 4.7,
+  "cpuPctOfOneCore": {
+   "browser": 0.5,
+   "renderer": 13,
+   "GPU": 18.1,
+   "network.mojom.NetworkService": 0.1,
+   "audio.mojom.AudioService": 0.8,
+   "video_capture.mojom.VideoCaptureService": 0
+  },
+  "jsHeapMB": 31.6,
+  "cpuTotalPct": 32.5
+ },
+ {
+  "mode": "embedded",
+  "phase": "idle",
+  "pageFps": 60,
+  "overlayFps": 60,
+  "mainThreadBusyPct": 4.4,
+  "scriptPct": 3,
+  "cpuPctOfOneCore": {
+   "browser": 0,
+   "renderer": 7.7,
+   "GPU": 17.2,
+   "network.mojom.NetworkService": 0,
+   "audio.mojom.AudioService": 0.8,
+   "video_capture.mojom.VideoCaptureService": 0
+  },
+  "jsHeapMB": 32.1,
+  "cpuTotalPct": 25.7
+ },
+ {
+  "mode": "embedded",
+  "phase": "walking",
+  "pageFps": 60,
+  "overlayFps": 60,
+  "mainThreadBusyPct": 7.9,
+  "scriptPct": 4.7,
+  "cpuPctOfOneCore": {
+   "browser": 0.5,
+   "renderer": 13,
+   "GPU": 17.5,
+   "network.mojom.NetworkService": 0.1,
+   "audio.mojom.AudioService": 0.8,
+   "video_capture.mojom.VideoCaptureService": 0
+  },
+  "jsHeapMB": 30,
+  "cpuTotalPct": 31.9
+ }
+]
