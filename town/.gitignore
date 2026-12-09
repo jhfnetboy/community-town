@@ -3,3 +3,5 @@ dist
 .wrangler
 maps/*/
 !maps/README.md
+.dev.vars
+e2e/shots

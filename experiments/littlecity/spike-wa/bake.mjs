@@ -167,5 +167,66 @@ fs.writeFileSync(path.join(out, 'bake.json'), JSON.stringify({ cols: N, rows: N,
 fs.writeFileSync(path.join(out, 'walk.json'), JSON.stringify({ cols: N, rows: N, grid: grid.map((r) => r.join('')) }));
 fs.writeFileSync(path.join(out, 'doors.json'), JSON.stringify(doors));
 fs.writeFileSync(path.join(out, 'town.code.txt'), code);
+
+// 菜地：world.floors 里 kind 为 garden、并且人站得上去的格子。相邻的合并成 1–4 个 Little City 格的矩形，
+// 再按画面格子写出来（和 tileOf 一样，用 quad 包围盒的中心落在哪一格）。门口、入口、出生点不占地块。最多 24 块，离出生点近的优先。
+const forbidden = new Set([...doorCells, ...entryCells, [si, sj]].map(([i, j]) => `${i},${j}`));
+const gardenCells = land.filter((c) => c.floor === 'garden' && c.walk);
+const gset = new Set(gardenCells.map((c) => `${c.x},${c.z}`));
+const shapes = [[2, 2], [4, 1], [1, 4], [3, 1], [1, 3], [2, 1], [1, 2], [1, 1]];
+const screenOf = (x, z, w, h) => {
+  const tiles = [];
+  for (let dz = 0; dz < h; dz++) for (let dx = 0; dx < w; dx++) {
+    if (!gset.has(`${x + dx},${z + dz}`)) return null;
+    const cell = at.get((z + dz) * 48 + (x + dx));
+    if (!cell) return null;
+    tiles.push(tileOf(cell));
+  }
+  const i0 = Math.min(...tiles.map((t) => t[0])), i1 = Math.max(...tiles.map((t) => t[0]));
+  const j0 = Math.min(...tiles.map((t) => t[1])), j1 = Math.max(...tiles.map((t) => t[1]));
+  const sw = i1 - i0 + 1, sh = j1 - j0 + 1;
+  if (sw < 1 || sh < 1 || sw * sh > 8) return null;
+  for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+    if (grid[j]?.[i] === undefined || grid[j][i] === '#' || forbidden.has(`${i},${j}`)) return null;
+  }
+  return { col: i0, row: j0, w: sw, h: sh };
+};
+const byGardenCentre = (a, b) => Math.hypot(a.x - 24, a.z - 24) - Math.hypot(b.x - 24, b.z - 24);
+const usedG = new Set();
+const screenPlots = [];
+for (const c of gardenCells.slice().sort(byGardenCentre)) {
+  const k = `${c.x},${c.z}`;
+  if (usedG.has(k)) continue;
+  for (const [w, h] of shapes) {
+    let free = true;
+    for (let dz = 0; dz < h && free; dz++) for (let dx = 0; dx < w; dx++) if (!gset.has(`${c.x + dx},${c.z + dz}`) || usedG.has(`${c.x + dx},${c.z + dz}`)) free = false;
+    if (!free) continue;
+    const box = screenOf(c.x, c.z, w, h);
+    if (!box) continue;
+    for (let dz = 0; dz < h; dz++) for (let dx = 0; dx < w; dx++) usedG.add(`${c.x + dx},${c.z + dz}`);
+    const cx = box.col + (box.w - 1) / 2, cy = box.row + (box.h - 1) / 2;
+    screenPlots.push({ ...box, dist: Math.hypot(cx - si, cy - sj) });
+    break;
+  }
+}
+screenPlots.sort((a, b) => a.dist - b.dist || a.row - b.row || a.col - b.col);
+const occ = new Set();
+const kept = [];
+for (const p of screenPlots) {
+  const cells = [];
+  let clash = false;
+  for (let j = p.row; j < p.row + p.h && !clash; j++) for (let i = p.col; i < p.col + p.w; i++) {
+    const key = `${i},${j}`;
+    if (occ.has(key)) clash = true;
+    else cells.push(key);
+  }
+  if (clash) continue;
+  for (const key of cells) occ.add(key);
+  kept.push(p);
+  if (kept.length === 24) break;
+}
+const plotsOut = { tile: TILE, plots: kept.map((p, n) => ({ name: `plot-${n + 1}`, kind: 'garden', col: p.col, row: p.row, w: p.w, h: p.h })) };
+fs.writeFileSync(path.join(out, 'plots.json'), JSON.stringify(plotsOut));
+
 const walk = grid.flat().filter((v) => v !== '#').length;
-console.log(JSON.stringify({ out, tiles: N * N, walkable: walk, stairs, fenced, fgPx, diffPx, spawn: [si, sj], door: doorCells, entry: entryCells, codeChars: code.length }));
+console.log(JSON.stringify({ out, tiles: N * N, walkable: walk, stairs, fenced, fgPx, diffPx, spawn: [si, sj], door: doorCells, entry: entryCells, codeChars: code.length, gardens: gardenCells.length, plots: plotsOut.plots.length }));

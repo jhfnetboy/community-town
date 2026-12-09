@@ -1,0 +1,97 @@
+// HTTP API 封装与会话存储（localStorage）。接口形状见 docs/DESIGN-town-runtime.md 第 5 节。
+import { CROPS, ITEM_NAMES } from '../../shared/items';
+
+export interface User { id: string; name: string; skin: string }
+export interface Stored { token: string; user: User }
+const KEY = 'ct.session';
+
+export function loadSession(): Stored | null {
+  try {
+    const s = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Stored | null;
+    if (s && typeof s.token === 'string' && s.user && typeof s.user.id === 'string') return s;
+  } catch { /* 当作没有 */ }
+  return null;
+}
+export const saveSession = (s: Stored): void => localStorage.setItem(KEY, JSON.stringify(s));
+export const clearSession = (): void => localStorage.removeItem(KEY);
+
+export class ApiError extends Error {
+  constructor(public status: number, msg: string) { super(msg); }
+}
+
+export async function api<T = unknown>(path: string, opts: { method?: string; body?: unknown } = {}): Promise<T> {
+  const headers: Record<string, string> = {};
+  const s = loadSession();
+  if (s) headers.Authorization = `Bearer ${s.token}`;
+  if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
+  const r = await fetch(path, { method: opts.method ?? 'GET', headers, body: opts.body === undefined ? undefined : JSON.stringify(opts.body) });
+  let data: unknown = null;
+  try { data = await r.json(); } catch { /* 空响应 */ }
+  if (!r.ok) {
+    const o = (data ?? {}) as Record<string, unknown>;
+    if (r.status === 401) clearSession();
+    throw new ApiError(r.status, String((typeof o.error === 'object' && o.error ? (o.error as { message?: string }).message : o.error) ?? o.msg ?? o.message ?? `请求失败（${r.status}）`));
+  }
+  return data as T;
+}
+
+export async function createSession(name: string, skin: string): Promise<Stored> {
+  const r = await api<{ token: string; user: User }>('/api/session', { method: 'POST', body: { name, skin } });
+  const s = { token: r.token, user: r.user };
+  saveSession(s);
+  return s;
+}
+
+// ───── 返回值规整（后端字段名可能是 snake_case 或 camelCase，两种都认）─────
+export interface TownItem { slug: string; name: string; specialty: string | null; online: number }
+export async function fetchTowns(): Promise<TownItem[]> {
+  const r = await api<unknown>('/api/towns');
+  const arr = Array.isArray(r) ? r : ((r as { towns?: unknown[] })?.towns ?? []);
+  return (arr as Record<string, unknown>[]).map((t) => ({
+    slug: String(t.slug), name: String(t.name ?? t.slug),
+    specialty: typeof t.specialty === 'string' && t.specialty ? t.specialty : null,
+    online: Number(t.online ?? 0) || 0,
+  }));
+}
+
+export type Inventory = Record<string, number>;
+export async function fetchInventory(): Promise<Inventory> {
+  const r = (await api<Record<string, unknown>>('/api/me')) ?? {};
+  const raw = r.inventory ?? r.items ?? r.bag ?? {};
+  const inv: Inventory = {};
+  if (Array.isArray(raw)) {
+    for (const e of raw as Record<string, unknown>[]) {
+      const id = String(e.item ?? e.id ?? ''), q = Number(e.qty ?? e.n ?? e.count ?? 0);
+      if (id && q > 0) inv[id] = q;
+    }
+  } else if (raw && typeof raw === 'object') {
+    for (const [k, v] of Object.entries(raw)) if (Number(v) > 0) inv[k] = Number(v);
+  }
+  return inv;
+}
+
+export interface Offer { id: string; uid: string; give: string; giveQty: number; want: string; wantQty: number; town?: string }
+export async function fetchMarket(): Promise<Offer[]> {
+  const r = await api<unknown>('/api/market');
+  const arr = Array.isArray(r) ? r : ((r as { offers?: unknown[] })?.offers ?? []);
+  return (arr as Record<string, unknown>[])
+    .filter((o) => !o.status || o.status === 'open')
+    .map((o) => ({
+      id: String(o.id), uid: String(o.uid ?? o.seller ?? ''),
+      give: String(o.give ?? o.give_item), giveQty: Number(o.giveQty ?? o.give_qty),
+      want: String(o.want ?? o.want_item), wantQty: Number(o.wantQty ?? o.want_qty),
+      town: typeof o.town === 'string' ? o.town : undefined,
+    }));
+}
+
+/** 物品显示名，作物类带 emoji */
+export function itemLabel(id: string): string {
+  const crop = id.startsWith('seed:') || id.startsWith('crop:') ? CROPS[id.slice(id.indexOf(':') + 1)] : undefined;
+  return `${crop ? crop.emoji + ' ' : ''}${ITEM_NAMES[id] ?? id}`;
+}
+/** 特产字段（seed:tulip 或 tulip）转显示文字 */
+export function specialtyLabel(s: string | null): string {
+  if (!s) return '';
+  const c = CROPS[s.replace(/^(seed|crop):/, '')];
+  return c ? `${c.emoji} ${c.name}` : s;
+}

@@ -1,0 +1,478 @@
+// TownRoom：一个小镇一个 Durable Object 实例（idFromName(slug)）。
+// 在线玩家、视野区块、靠近成组、聊天、WebRTC 信令、菜地（DO 的 SQLite）。
+// 用 Hibernation WebSocket：内存状态会丢，身份和最近位置存在连接附件里，醒来后按附件恢复。
+import { DurableObject } from 'cloudflare:workers';
+import type { Env } from './env';
+import { directoryOf } from './env';
+import {
+  BATCH_MS, CHAT_MAX, FOOT_DY, SIG_MAX, SLUG_RE, TILE,
+  type ClientMsg, type Dir, type Ev, type PlotState, type ServerMsg,
+} from '../../shared/protocol';
+import { cellAt, cellCenter, parseTmj, type ParsedMap, type Tmj } from '../../shared/tmj';
+import { CROPS, seedOf } from '../../shared/items';
+import {
+  GroupSim, RateLimiter, defaultViewport, diffVisible, newMoveState, sameSet, validateMove, zoneOf, zonesOfViewport,
+  type GroupDelta, type MoveState,
+} from './sim';
+
+const MAX_MSG_BYTES = 32 * 1024;
+const NAME_MAX = 32;
+
+/** 存在 WebSocket 附件里的内容（≤2KB），DO 休眠醒来后靠它恢复 */
+interface Attachment { id: string; uid: string; name: string; skin: string; slug: string; x: number; y: number; d: Dir; m: 0 | 1 }
+
+/** 内存中的连接状态 */
+interface Conn {
+  ws: WebSocket;
+  info: Attachment;
+  mv: MoveState;
+  zones: Set<number>;
+  visible: Set<string>;     // 当前视野内的其他玩家 id
+  queue: Ev[];
+  timer: ReturnType<typeof setTimeout> | null;
+  chatLimit: RateLimiter;
+  emoteLimit: RateLimiter;
+  sigLimit: RateLimiter;
+  plotLimit: RateLimiter;
+}
+
+type PlotRow = { id: string; owner: string | null; owner_name: string | null; crop: string | null; planted_at: number | null; ready_at: number | null };
+
+const isDir = (d: unknown): d is Dir => d === 0 || d === 1 || d === 2 || d === 3;
+const dirOf = (d: unknown): Dir => (isDir(d) ? d : 0);
+const err = (code: string, msg: string): string => JSON.stringify({ t: 'err', code, msg } satisfies ServerMsg);
+
+export class TownRoom extends DurableObject<Env> {
+  private conns = new Map<string, Conn>();
+  private groups = new GroupSim();
+  private map: ParsedMap | null = null;
+  private mapLoading: Promise<void> | null = null;
+  private mapUrl = '';
+  private specialty: string | null = null;
+  private slug = '';
+  /** 正在做异步操作（扣种子/发收获物）的地块，防止并发重入 */
+  private busyPlots = new Set<string>();
+
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    ctx.storage.sql.exec(
+      `CREATE TABLE IF NOT EXISTS plots (
+         id TEXT PRIMARY KEY, owner TEXT, owner_name TEXT, crop TEXT, planted_at INTEGER, ready_at INTEGER)`,
+    );
+    // 心跳直接由运行时应答，不唤醒 DO
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('{"t":"ping"}', '{"t":"pong"}'));
+  }
+
+  // ───────────── 入口：WebSocket 升级 ─────────────
+
+  async fetch(req: Request): Promise<Response> {
+    if (req.headers.get('Upgrade') !== 'websocket') return new Response('expected websocket', { status: 426 });
+    const uid = req.headers.get('X-Town-Uid') ?? '';
+    const slug = req.headers.get('X-Town-Slug') ?? '';
+    if (!uid || !SLUG_RE.test(slug)) return new Response('bad request', { status: 400 });
+    const name = decodeURIComponent(req.headers.get('X-Town-Name') ?? '').slice(0, NAME_MAX) || 'guest';
+    const skin = decodeURIComponent(req.headers.get('X-Town-Skin') ?? '').slice(0, 32) || 'default';
+    const entry = decodeURIComponent(req.headers.get('X-Town-Entry') ?? '').slice(0, 64) || null;
+
+    const pair = new WebSocketPair();
+    const [client, server] = [pair[0], pair[1]];
+    this.ctx.acceptWebSocket(server);
+
+    try {
+      await this.ensureMap(slug);
+    } catch (e) {
+      server.send(err('map', `地图加载失败：${e instanceof Error ? e.message : String(e)}`));
+      server.close(1011, 'map load failed');
+      return new Response(null, { status: 101, webSocket: client });
+    }
+    this.restoreConns();
+    this.kickDuplicate(uid);
+
+    const spawn = this.pickSpawn(entry);
+    const info: Attachment = { id: uid, uid, name, skin, slug, x: spawn.x, y: spawn.y, d: spawn.d, m: 0 };
+    server.serializeAttachment(info);
+    const c = this.newConn(server, info);
+    this.conns.set(info.id, c);
+
+    const welcome: ServerMsg = {
+      t: 'welcome', you: { id: info.id, name, skin }, slug, mapUrl: this.mapUrl,
+      spawn, plots: this.allPlots(), online: this.conns.size,
+    };
+    server.send(JSON.stringify(welcome));
+
+    // 初始视野：以出生点为中心的默认视口；先收视野内所有人的 j，再让别人看到自己
+    c.zones = zonesOfViewport(defaultViewport(spawn.x, spawn.y)) ?? new Set();
+    this.refreshViewer(c);
+    this.refreshSubject(c);
+    this.applyGroupDelta(this.groups.upsert(info.id, info.x, info.y, false, this.isSilent(info.x, info.y)));
+    this.reportOnline();
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  // ───────────── Hibernation 回调 ─────────────
+
+  async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
+    const att = ws.deserializeAttachment() as Attachment | null;
+    if (!att) { ws.close(1008, 'no session'); return; }
+    // 单条消息过大：直接断开
+    const size = typeof message === 'string' ? message.length : message.byteLength;
+    if (size > MAX_MSG_BYTES) { ws.close(1009, 'message too big'); return; }
+    if (typeof message !== 'string') return; // 只收文本
+    try { await this.ensureMap(att.slug); } catch { ws.close(1011, 'map unavailable'); return; }
+    this.restoreConns();
+    const c = this.conns.get(att.id);
+    if (!c || c.ws !== ws) return; // 已被顶掉的旧连接
+
+    let msg: unknown;
+    try { msg = JSON.parse(message); } catch { return; }
+    if (!msg || typeof msg !== 'object') return;
+    const m = msg as Record<string, unknown>;
+    switch (m.t) {
+      case 'mv': this.onMove(c, m); break;
+      case 'chat': this.onChat(c, m); break;
+      case 'sig': this.onSig(c, m); break;
+      case 'plot': await this.onPlot(c, m); break;
+      case 'emote': this.onEmote(c, m); break;
+      case 'ping': break; // 正常由自动应答处理
+      default: break;
+    }
+  }
+
+  async webSocketClose(ws: WebSocket): Promise<void> { this.dropWs(ws); }
+  async webSocketError(ws: WebSocket): Promise<void> { this.dropWs(ws); }
+
+  private dropWs(ws: WebSocket) {
+    const att = ws.deserializeAttachment() as Attachment | null;
+    if (!att) return;
+    this.restoreConns();
+    const c = this.conns.get(att.id);
+    if (!c || c.ws !== ws) return; // 已被新连接取代
+    this.removeConn(c);
+    this.reportOnline();
+  }
+
+  // ───────────── 连接管理 ─────────────
+
+  private newConn(ws: WebSocket, info: Attachment): Conn {
+    return {
+      ws, info, mv: newMoveState(info.x, info.y, Date.now()), zones: new Set(), visible: new Set(), queue: [], timer: null,
+      chatLimit: new RateLimiter(8, 10_000), emoteLimit: new RateLimiter(8, 10_000),
+      sigLimit: new RateLimiter(120, 10_000), plotLimit: new RateLimiter(20, 10_000),
+    };
+  }
+
+  /** DO 休眠醒来后，内存里没有连接：按附件恢复（位置、身份）。视野等下一次 mv 带 vp 再建立。 */
+  private restoreConns() {
+    for (const ws of this.ctx.getWebSockets()) {
+      const att = ws.deserializeAttachment() as Attachment | null;
+      if (!att || this.conns.has(att.id)) continue;
+      const c = this.newConn(ws, att);
+      this.conns.set(att.id, c);
+      this.groups.upsert(att.id, att.x, att.y, false, this.isSilent(att.x, att.y)); // 不广播：醒来不改变现有分组展示
+    }
+  }
+
+  /** 同一个 uid 再次连接：踢掉旧连接 */
+  private kickDuplicate(uid: string) {
+    const old = this.conns.get(uid);
+    if (!old) return;
+    this.removeConn(old);
+    try { old.ws.send(err('replaced', '你在别处登录了')); old.ws.close(4000, 'replaced'); } catch { /* 已断开 */ }
+  }
+
+  private removeConn(c: Conn) {
+    if (c.timer) clearTimeout(c.timer);
+    this.conns.delete(c.info.id);
+    for (const q of this.conns.values()) {
+      if (q.visible.delete(c.info.id)) this.push(q, { k: 'l', id: c.info.id });
+    }
+    this.applyGroupDelta(this.groups.remove(c.info.id));
+  }
+
+  private reportOnline() {
+    const n = this.conns.size, slug = this.slug;
+    if (!slug) return;
+    this.ctx.waitUntil(directoryOf(this.env).reportOnline(slug, n).catch(() => { /* 目录暂不可用，不影响房间 */ }));
+  }
+
+  // ───────────── 地图 ─────────────
+
+  private ensureMap(slug: string): Promise<void> {
+    if (this.map && this.slug === slug) return Promise.resolve();
+    if (!this.mapLoading) {
+      this.mapLoading = this.loadMap(slug).finally(() => { this.mapLoading = null; });
+    }
+    return this.mapLoading;
+  }
+
+  private async loadMap(slug: string): Promise<void> {
+    const meta = await directoryOf(this.env).town(slug);
+    if (!meta) throw new Error('小镇不存在');
+    const path = meta.mapUrl.startsWith('/') ? meta.mapUrl : new URL(meta.mapUrl, 'https://assets.local').pathname;
+    let text: string | null = null;
+    const m = path.match(/^\/maps\/(.+)$/);
+    if (m && !m[1]!.includes('..')) {
+      const obj = await this.env.TOWN_FILES.get(`maps/${decodeURIComponent(m[1]!)}`);
+      if (obj) text = await obj.text();
+    }
+    if (text === null) {
+      const res = await this.env.ASSETS.fetch(new Request('https://assets.local' + path));
+      if (!res.ok) throw new Error(`地图文件读取失败 (${res.status})`);
+      text = await res.text();
+    }
+    const map = parseTmj(JSON.parse(text) as Tmj);
+    this.map = map; this.mapUrl = meta.mapUrl; this.specialty = meta.specialty; this.slug = slug;
+  }
+
+  private isSilent(x: number, y: number): boolean {
+    const m = this.map; if (!m) return false;
+    const i = cellAt(m, x, y + FOOT_DY);
+    return i >= 0 && m.silent[i] === 1;
+  }
+
+  /** 出生点：入口格里随机一格（没有指定入口就 start，再没有就第一个可走格） */
+  private pickSpawn(entry: string | null): { x: number; y: number; d: Dir } {
+    const m = this.map!;
+    const usable = (cells: number[] | undefined) => (cells ?? []).filter((i) => m.blocked[i] !== 1);
+    let cells = entry ? usable(m.entries.get(entry)) : [];
+    if (!cells.length) cells = usable(m.entries.get('start'));
+    if (!cells.length) { const i = m.blocked.indexOf(0); cells = i >= 0 ? [i] : [0]; }
+    const i = cells[Math.floor(Math.random() * cells.length)]!;
+    const p = cellCenter(m, i);
+    // 脚下中点要落在这一格内：y 取格子中心上方 FOOT_DY 的位置
+    return { x: Math.round(p.x), y: Math.round(p.y - FOOT_DY), d: 0 };
+  }
+
+  // ───────────── 消息：移动 ─────────────
+
+  private onMove(c: Conn, m: Record<string, unknown>) {
+    if (!isDir(m.d) || (m.m !== 0 && m.m !== 1)) return;
+    const verdict = validateMove(this.map!, c.mv, m.x, m.y, Date.now());
+    if (!verdict.ok) {
+      if (verdict.reason !== 'shape') this.push(c, { k: 'x', x: c.mv.x, y: c.mv.y });
+      return;
+    }
+    const info = c.info;
+    info.x = c.mv.x; info.y = c.mv.y; info.d = m.d; info.m = m.m;
+    c.ws.serializeAttachment(info);
+
+    // 视口：非法值忽略，沿用原来的
+    const zones = zonesOfViewport(m.vp);
+    const viewChanged = !!zones && !sameSet(zones, c.zones);
+    if (zones && viewChanged) c.zones = zones;
+    if (c.zones.size === 0) c.zones = zonesOfViewport(defaultViewport(info.x, info.y)) ?? new Set(); // 醒来后还没有视口
+    if (viewChanged || c.visible.size === 0) this.refreshViewer(c);
+    this.refreshSubject(c);
+    this.applyGroupDelta(this.groups.upsert(info.id, info.x, info.y, info.m === 1, this.isSilent(info.x, info.y)));
+  }
+
+  /** 重新计算 c 能看到谁：新进入发 j，离开发 l */
+  private refreshViewer(c: Conn) {
+    const next = new Set<string>();
+    for (const q of this.conns.values()) if (q !== c && c.zones.has(zoneOf(q.info.x, q.info.y))) next.add(q.info.id);
+    const { enter, leave } = diffVisible(c.visible, next);
+    for (const id of leave) { c.visible.delete(id); this.push(c, { k: 'l', id }); }
+    for (const id of enter) {
+      const q = this.conns.get(id)!;
+      c.visible.add(id);
+      this.push(c, this.joinEv(q));
+    }
+  }
+
+  /** c 的位置变了：通知能看到 c 的人（进入视野发 j，已在视野发 m，离开发 l） */
+  private refreshSubject(c: Conn) {
+    const z = zoneOf(c.info.x, c.info.y);
+    for (const q of this.conns.values()) {
+      if (q === c) continue;
+      const sees = q.zones.has(z), had = q.visible.has(c.info.id);
+      if (sees && had) this.push(q, { k: 'm', id: c.info.id, x: c.info.x, y: c.info.y, d: c.info.d, m: c.info.m });
+      else if (sees) { q.visible.add(c.info.id); this.push(q, this.joinEv(c)); }
+      else if (had) { q.visible.delete(c.info.id); this.push(q, { k: 'l', id: c.info.id }); }
+    }
+  }
+
+  private joinEv(q: Conn): Ev {
+    const i = q.info;
+    return { k: 'j', id: i.id, name: i.name, skin: i.skin, x: i.x, y: i.y, d: i.d, m: i.m };
+  }
+
+  // ───────────── 消息：成组、聊天、信令、表情 ─────────────
+
+  private applyGroupDelta(delta: GroupDelta) {
+    for (const gid of delta.changed) {
+      const ids = this.groups.membersOf(gid);
+      const members = ids.map((id) => ({ id, name: this.conns.get(id)?.info.name ?? '' }));
+      for (const id of ids) { const c = this.conns.get(id); if (c) this.push(c, { k: 'g', gid, members }); }
+    }
+    for (const id of delta.left) { const c = this.conns.get(id); if (c) this.push(c, { k: 'g', gid: null, members: [] }); }
+  }
+
+  private groupPeers(c: Conn): Conn[] {
+    const gid = this.groups.groupOf(c.info.id);
+    if (!gid) return [];
+    return this.groups.membersOf(gid).map((id) => this.conns.get(id)).filter((x): x is Conn => !!x);
+  }
+
+  private onChat(c: Conn, m: Record<string, unknown>) {
+    if (typeof m.text !== 'string' || (m.scope !== 'town' && m.scope !== 'group')) return;
+    const text = m.text.trim().slice(0, CHAT_MAX);
+    if (!text) return;
+    if (!c.chatLimit.allow(Date.now())) { this.push(c, { k: 'n', text: '发言太快了，请稍后再试' }); return; }
+    const ev: Ev = { k: 'c', id: c.info.id, name: c.info.name, text, scope: m.scope };
+    if (m.scope === 'town') { for (const q of this.conns.values()) this.push(q, ev); return; }
+    const peers = this.groupPeers(c);
+    if (!peers.length) { this.push(c, { k: 'n', text: '你现在不在小组里' }); return; }
+    for (const q of peers) this.push(q, ev);
+  }
+
+  private onSig(c: Conn, m: Record<string, unknown>) {
+    if (typeof m.to !== 'string' || m.to === c.info.id) return;
+    if (!c.sigLimit.allow(Date.now())) return;
+    let size: number;
+    try { size = JSON.stringify(m.data ?? null).length; } catch { return; }
+    if (size > SIG_MAX) return;
+    const target = this.groupPeers(c).find((q) => q.info.id === m.to); // 只能发给同组的人
+    if (target) this.push(target, { k: 's', from: c.info.id, data: m.data });
+  }
+
+  private onEmote(c: Conn, m: Record<string, unknown>) {
+    if (typeof m.e !== 'string' || !m.e || m.e.length > 16) return;
+    if (!c.emoteLimit.allow(Date.now())) return;
+    const ev: Ev = { k: 'em', id: c.info.id, e: m.e };
+    this.push(c, ev);
+    for (const q of this.conns.values()) if (q !== c && q.visible.has(c.info.id)) this.push(q, ev);
+  }
+
+  // ───────────── 菜地 ─────────────
+
+  private plotRows(): Map<string, PlotRow> {
+    const out = new Map<string, PlotRow>();
+    for (const r of this.ctx.storage.sql.exec<PlotRow>('SELECT id, owner, owner_name, crop, planted_at, ready_at FROM plots').toArray()) out.set(r.id, r);
+    return out;
+  }
+
+  private plotState(id: string, row?: PlotRow | null): PlotState | null {
+    const def = this.map?.plots.find((p) => p.id === id);
+    if (!def) return null;
+    const r = row === undefined ? this.plotRows().get(id) : row;
+    return {
+      id, x: def.rect.x, y: def.rect.y, w: def.rect.w, h: def.rect.h, kind: def.kind,
+      owner: r?.owner ?? null, ownerName: r?.owner_name ?? null, crop: r?.crop ?? null,
+      plantedAt: r?.planted_at ?? null, readyAt: r?.ready_at ?? null,
+    };
+  }
+
+  private allPlots(): PlotState[] {
+    const rows = this.plotRows();
+    return (this.map?.plots ?? []).map((p) => this.plotState(p.id, rows.get(p.id) ?? null)!);
+  }
+
+  private broadcastPlot(id: string) {
+    const plot = this.plotState(id, undefined);
+    if (plot) for (const q of this.conns.values()) this.push(q, { k: 'p', plot });
+  }
+
+  /** 人是否站在地块附近（防止隔着半个地图操作）：脚下点离地块矩形 ≤ 2 格 */
+  private nearPlot(c: Conn, id: string): boolean {
+    const def = this.map?.plots.find((p) => p.id === id);
+    if (!def) return false;
+    const fx = c.info.x, fy = c.info.y + FOOT_DY, r = def.rect, pad = TILE * 2;
+    return fx >= r.x - pad && fx <= r.x + r.w + pad && fy >= r.y - pad && fy <= r.y + r.h + pad;
+  }
+
+  private async onPlot(c: Conn, m: Record<string, unknown>) {
+    const op = m.op, id = m.plot;
+    if ((op !== 'claim' && op !== 'plant' && op !== 'harvest') || typeof id !== 'string' || id.length > 64) return;
+    if (!c.plotLimit.allow(Date.now())) { this.push(c, { k: 'n', text: '操作太频繁' }); return; }
+    const def = this.map!.plots.find((p) => p.id === id);
+    if (!def) return;
+    if (def.kind !== 'garden') { this.push(c, { k: 'n', text: '这块地不能种东西' }); return; }
+    if (!this.nearPlot(c, id)) { this.push(c, { k: 'n', text: '离这块地太远了' }); return; }
+    if (this.busyPlots.has(id)) { this.push(c, { k: 'n', text: '这块地正忙，请稍后再试' }); return; }
+    const sql = this.ctx.storage.sql;
+    const row = this.plotRows().get(id) ?? null;
+    const uid = c.info.uid;
+
+    if (op === 'claim') {
+      if (row?.owner) { this.push(c, { k: 'n', text: '这块地已经有主人了' }); return; }
+      const mine = sql.exec<{ n: number }>('SELECT COUNT(*) AS n FROM plots WHERE owner = ?', uid).one().n;
+      if (mine >= 1) { this.push(c, { k: 'n', text: '每人在这个小镇只能认领一块地' }); return; }
+      sql.exec(
+        `INSERT INTO plots (id, owner, owner_name, crop, planted_at, ready_at) VALUES (?, ?, ?, NULL, NULL, NULL)
+         ON CONFLICT(id) DO UPDATE SET owner = excluded.owner, owner_name = excluded.owner_name, crop = NULL, planted_at = NULL, ready_at = NULL`,
+        id, uid, c.info.name,
+      );
+      this.broadcastPlot(id);
+      return;
+    }
+
+    if (!row || row.owner !== uid) { this.push(c, { k: 'n', text: '这不是你的地' }); return; }
+
+    if (op === 'plant') {
+      if (row.crop) { this.push(c, { k: 'n', text: '地里已经有作物了' }); return; }
+      const item = m.item;
+      const crop = typeof item === 'string' ? seedOf(item) : null;
+      if (!crop) { this.push(c, { k: 'n', text: '请选择一种种子' }); return; }
+      this.busyPlots.add(id);
+      try {
+        const dir = directoryOf(this.env);
+        const ok = await dir.take(uid, `seed:${crop}`, 1, `plant:${this.slug}:${id}`);
+        if (!ok) { this.push(c, { k: 'n', text: '背包里没有这种种子' }); return; }
+        const now = Date.now();
+        try {
+          sql.exec('UPDATE plots SET crop = ?, planted_at = ?, ready_at = ? WHERE id = ? AND owner = ?', crop, now, now + CROPS[crop]!.growMs, id, uid);
+        } catch (e) {
+          // 写库失败：把种子还回去
+          await dir.give(uid, `seed:${crop}`, 1, `plant-refund:${this.slug}:${id}`).catch(() => {});
+          throw e;
+        }
+        this.broadcastPlot(id);
+      } catch {
+        this.push(c, { k: 'n', text: '播种失败，请稍后再试' });
+      } finally {
+        this.busyPlots.delete(id);
+      }
+      return;
+    }
+
+    // harvest
+    if (!row.crop || !row.ready_at) { this.push(c, { k: 'n', text: '地里没有作物' }); return; }
+    if (Date.now() < row.ready_at) { this.push(c, { k: 'n', text: '还没成熟' }); return; }
+    const crop = CROPS[row.crop];
+    if (!crop) return;
+    const special = this.specialty === `seed:${crop.id}` || this.specialty === crop.id || this.specialty === `crop:${crop.id}`;
+    const qty = special ? crop.specialtyYield : crop.yield;
+    this.busyPlots.add(id);
+    try {
+      // 先清空地块（防止重复收），发放失败再恢复
+      sql.exec('UPDATE plots SET crop = NULL, planted_at = NULL, ready_at = NULL WHERE id = ? AND owner = ?', id, uid);
+      try {
+        await directoryOf(this.env).give(uid, `crop:${crop.id}`, qty, `harvest:${this.slug}:${id}`);
+      } catch (e) {
+        sql.exec('UPDATE plots SET crop = ?, planted_at = ?, ready_at = ? WHERE id = ? AND owner = ?', row.crop, row.planted_at, row.ready_at, id, uid);
+        throw e;
+      }
+      this.broadcastPlot(id);
+      this.push(c, { k: 'n', text: `收获了 ${crop.emoji} ${crop.name} × ${qty}` });
+    } catch {
+      this.push(c, { k: 'n', text: '收获失败，请稍后再试' });
+    } finally {
+      this.busyPlots.delete(id);
+    }
+  }
+
+  // ───────────── 合批发送 ─────────────
+
+  /** 把事件放进连接的待发队列；只在有事件时才设定时器，队列空了不设（便于休眠） */
+  private push(c: Conn, ev: Ev) {
+    c.queue.push(ev);
+    if (!c.timer) c.timer = setTimeout(() => this.flush(c), BATCH_MS);
+  }
+
+  private flush(c: Conn) {
+    c.timer = null;
+    if (!c.queue.length) return;
+    const e = c.queue; c.queue = [];
+    try { c.ws.send(JSON.stringify({ t: 'b', e } satisfies ServerMsg)); } catch { /* 连接已断，close 回调会清理 */ }
+  }
+}

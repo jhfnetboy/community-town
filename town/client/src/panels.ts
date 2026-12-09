@@ -1,0 +1,218 @@
+// DOM 面板：顶栏、聊天、地块、背包、集市。所有用户文本都经 h() 走 text node。
+import { CHAT_MAX } from '../../shared/protocol';
+import type { PlotState } from '../../shared/protocol';
+import { CROPS, ITEM_NAMES, stageOf } from '../../shared/items';
+import { api, fetchInventory, fetchMarket, itemLabel, type Inventory, type TownItem } from './api';
+import { clear, h, modal, toast, add, del } from './dom';
+
+// ───────────── 顶栏 ─────────────
+export class TopBar {
+  readonly el: HTMLElement;
+  private title = h('span', { class: 'tb-title' }, '…');
+  private online = h('span', { class: 'tb-online' }, '');
+  private select = h('select', { class: 'tb-select', title: '去别的小镇' }) as HTMLSelectElement;
+  private slug = '';
+
+  constructor(onGo: (slug: string) => void, private onBag: () => void, private onMarket: () => void, userName: string) {
+    this.select.addEventListener('change', () => {
+      const v = this.select.value;
+      this.select.value = '';
+      if (v && v !== this.slug) onGo(v);
+    });
+    this.el = h('div', { class: 'topbar' },
+      h('a', { class: 'tb-home', href: '/', title: '回首页' }, '🏘'),
+      this.title, this.online, this.select,
+      h('a', { class: 'tb-link', href: '/city/', target: '_blank', rel: 'noopener' }, '小镇编辑器'),
+      h('span', { class: 'grow' }),
+      h('span', { class: 'tb-user' }, userName),
+      h('button', { class: 'btn small', onclick: () => this.onBag() }, '🎒 背包'),
+      h('button', { class: 'btn small', onclick: () => this.onMarket() }, '🏪 集市'));
+  }
+  setTown(slug: string, towns: TownItem[]): void {
+    this.slug = slug;
+    const t = towns.find((x) => x.slug === slug);
+    this.title.textContent = t?.name ?? slug;
+    this.setTowns(towns);
+  }
+  setOnline(n: number): void { this.online.textContent = `在线 ${n}`; }
+  setTowns(towns: TownItem[]): void {
+    clear(this.select);
+    add(this.select, h('option', { value: '' }, '去别的小镇 ▾'));
+    for (const t of towns) if (t.slug !== this.slug) add(this.select, h('option', { value: t.slug }, `${t.name}（${t.online}）`));
+    this.select.value = '';
+  }
+}
+
+// ───────────── 聊天 ─────────────
+type Scope = 'town' | 'group';
+const EMOTES = ['😀', '😂', '😍', '👍', '👋', '🎉', '😭', '🔥'];
+
+export class ChatPanel {
+  readonly el: HTMLElement;
+  private logs: Record<Scope, HTMLElement> = { town: h('div', { class: 'chat-log' }), group: h('div', { class: 'chat-log hide' }) };
+  private tabs: Record<Scope, HTMLElement>;
+  private input = h('input', { class: 'chat-input', maxLength: CHAT_MAX, placeholder: '回车发送…', autocomplete: 'off' }) as HTMLInputElement;
+  private scope: Scope = 'town';
+  private pop = h('div', { class: 'emote-pop hide' });
+
+  constructor(private onSend: (text: string, scope: Scope) => void, private onEmote: (e: string) => void) {
+    this.tabs = {
+      town: h('button', { class: 'tab on', onclick: () => this.setScope('town') }, '全镇'),
+      group: h('button', { class: 'tab', onclick: () => this.setScope('group') }, '附近'),
+    };
+    for (const e of EMOTES) add(this.pop, h('button', { class: 'emote-btn', onclick: () => { this.onEmote(e); this.pop.classList.add('hide'); } }, e));
+    this.input.addEventListener('keydown', (ev) => {
+      ev.stopPropagation();
+      if (ev.key === 'Enter') this.submit();
+      else if (ev.key === 'Escape') this.input.blur();
+    });
+    this.el = h('div', { class: 'chat' },
+      h('div', { class: 'chat-tabs' }, this.tabs.town, this.tabs.group),
+      this.logs.town, this.logs.group, this.pop,
+      h('div', { class: 'chat-row' }, this.input,
+        h('button', { class: 'icon-btn', title: '表情', onclick: () => this.pop.classList.toggle('hide') }, '😊'),
+        h('button', { class: 'btn small', onclick: () => this.submit() }, '发送')));
+  }
+  focus(): void { this.input.focus(); }
+  private setScope(s: Scope): void {
+    this.scope = s;
+    for (const k of ['town', 'group'] as Scope[]) {
+      this.tabs[k].classList.toggle('on', k === s);
+      this.logs[k].classList.toggle('hide', k !== s);
+    }
+    this.tabs[s].classList.remove('unread');
+    this.logs[s].scrollTop = this.logs[s].scrollHeight;
+  }
+  private submit(): void {
+    const t = this.input.value.trim();
+    if (!t) return;
+    this.onSend(t.slice(0, CHAT_MAX), this.scope);
+    this.input.value = '';
+  }
+  add(scope: Scope, name: string, text: string): void {
+    const log = this.logs[scope];
+    add(log, h('div', { class: 'msg' }, h('b', null, name), '：', text));
+    while (log.children.length > 100) del(log.firstChild);
+    log.scrollTop = log.scrollHeight;
+    if (this.scope !== scope) this.tabs[scope].classList.add('unread');
+  }
+  system(text: string): void {
+    add(this.logs[this.scope], h('div', { class: 'msg sys' }, text));
+    this.logs[this.scope].scrollTop = this.logs[this.scope].scrollHeight;
+  }
+}
+
+// ───────────── 地块面板 ─────────────
+export class PlotPanel {
+  private box: { close: () => void } | null = null;
+  private body = h('div', { class: 'plot-body' });
+  private cur: PlotState | null = null;
+
+  constructor(private myId: () => string, private act: (op: 'claim' | 'plant' | 'harvest', plot: string, item?: string) => void) {}
+
+  open(p: PlotState): void {
+    this.close();
+    this.cur = p;
+    this.box = modal('菜地', this.body, () => { this.box = null; this.cur = null; });
+    void this.render();
+  }
+  update(p: PlotState): void { if (this.cur?.id === p.id && this.box) { this.cur = p; void this.render(); } }
+  close(): void { this.box?.close(); this.box = null; this.cur = null; }
+
+  private async render(): Promise<void> {
+    const p = this.cur;
+    if (!p) return;
+    clear(this.body);
+    const mine = p.owner === this.myId();
+    const done = (op: 'claim' | 'plant' | 'harvest', item?: string) => { this.act(op, p.id, item); this.close(); };
+    if (!p.owner) {
+      add(this.body, h('p', null, '这块地还没有主人。每人每个小镇可以认领一块。'), h('button', { class: 'btn', onclick: () => done('claim') }, '认领这块地'));
+    } else if (!mine) {
+      add(this.body, h('p', null, `这是 ${p.ownerName ?? '别人'} 的菜地。`));
+      if (p.crop) add(this.body, h('p', null, `种着 ${CROPS[p.crop]?.emoji ?? ''} ${CROPS[p.crop]?.name ?? p.crop}`));
+    } else if (!p.crop) {
+      add(this.body, h('p', null, '这是你的空地，选一颗种子播种：'));
+      const list = h('div', { class: 'grid' }, '读取背包…');
+      add(this.body, list);
+      let inv: Inventory = {};
+      try { inv = await fetchInventory(); } catch (e) { clear(list); add(list, String(e instanceof Error ? e.message : e)); return; }
+      if (this.cur?.id !== p.id) return;
+      clear(list);
+      const seeds = Object.entries(inv).filter(([k, n]) => k.startsWith('seed:') && n > 0);
+      if (!seeds.length) add(list, '背包里没有种子。去集市换一些吧。');
+      for (const [k, n] of seeds) add(list, h('button', { class: 'btn', onclick: () => done('plant', k) }, `${itemLabel(k)} ×${n}`));
+    } else {
+      const c = CROPS[p.crop];
+      const now = Date.now();
+      const ready = p.readyAt != null && now >= p.readyAt;
+      const st = p.plantedAt != null && p.readyAt != null ? stageOf(p.plantedAt, p.readyAt, now) : 0;
+      add(this.body, h('p', null, `${c?.emoji ?? '🌾'} ${c?.name ?? p.crop}　${ready ? '成熟了！' : `生长中（阶段 ${st + 1}/4）`}`));
+      if (ready) add(this.body, h('button', { class: 'btn', onclick: () => done('harvest') }, '收获'));
+      else if (p.readyAt != null) add(this.body, h('p', { class: 'dim' }, `还需约 ${Math.ceil((p.readyAt - now) / 1000)} 秒`));
+    }
+  }
+}
+
+// ───────────── 背包 ─────────────
+export async function openBag(): Promise<void> {
+  const body = h('div', { class: 'grid' }, '读取中…');
+  modal('🎒 背包', body);
+  try {
+    const inv = await fetchInventory();
+    clear(body);
+    const ents = Object.entries(inv);
+    if (!ents.length) add(body, '背包是空的。');
+    for (const [k, n] of ents) add(body, h('div', { class: 'item' }, itemLabel(k), h('b', null, `×${n}`)));
+  } catch (e) { clear(body); add(body, String(e instanceof Error ? e.message : e)); }
+}
+
+// ───────────── 集市 ─────────────
+export function openMarket(myId: string): void {
+  const list = h('div', { class: 'offers' }, '读取中…');
+  const itemOpts = (ids: string[]) => ids.map((id) => h('option', { value: id }, itemLabel(id)));
+  const giveSel = h('select', null) as HTMLSelectElement;
+  const wantSel = h('select', null, ...itemOpts(Object.keys(ITEM_NAMES))) as HTMLSelectElement;
+  const giveQty = h('input', { type: 'number', min: 1, value: '1', class: 'qty' }) as HTMLInputElement;
+  const wantQty = h('input', { type: 'number', min: 1, value: '1', class: 'qty' }) as HTMLInputElement;
+  const body = h('div', null, list,
+    h('h4', null, '挂一个单'),
+    h('div', { class: 'row wrap' }, '给出', giveSel, giveQty, '换', wantSel, wantQty,
+      h('button', { class: 'btn small', onclick: () => void post() }, '挂单')));
+  modal('🏪 集市', body);
+
+  const reload = async () => {
+    try {
+      const offers = await fetchMarket();
+      clear(list);
+      if (!offers.length) add(list, '现在没有挂单。');
+      for (const o of offers) {
+        const mine = o.uid === myId;
+        add(list, h('div', { class: 'offer' },
+          h('span', null, `${itemLabel(o.give)} ×${o.giveQty}  ⇄  ${itemLabel(o.want)} ×${o.wantQty}`),
+          h('button', { class: 'btn small', onclick: () => void act(mine ? 'cancel' : 'take', o.id) }, mine ? '撤单' : '接单')));
+      }
+    } catch (e) { clear(list); add(list, String(e instanceof Error ? e.message : e)); }
+  };
+  const refreshGive = async () => {
+    try {
+      const inv = await fetchInventory();
+      clear(giveSel);
+      add(giveSel, ...itemOpts(Object.keys(inv)));
+    } catch { /* 忽略 */ }
+  };
+  const act = async (op: 'take' | 'cancel', id: string) => {
+    try { await api(`/api/market/offers/${encodeURIComponent(id)}/${op}`, { method: 'POST' }); toast(op === 'take' ? '成交！' : '已撤单'); }
+    catch (e) { toast(e instanceof Error ? e.message : String(e)); }
+    void reload(); void refreshGive();
+  };
+  const post = async () => {
+    const gq = Math.floor(Number(giveQty.value)), wq = Math.floor(Number(wantQty.value));
+    if (!giveSel.value || !(gq > 0) || !(wq > 0)) { toast('请填写物品和数量'); return; }
+    try {
+      await api('/api/market/offers', { method: 'POST', body: { give: giveSel.value, giveQty: gq, want: wantSel.value, wantQty: wq } });
+      toast('已挂单');
+    } catch (e) { toast(e instanceof Error ? e.message : String(e)); }
+    void reload(); void refreshGive();
+  };
+  void reload(); void refreshGive();
+}
