@@ -1,0 +1,5 @@
+node_modules
+dist
+.wrangler
+maps/*/
+!maps/README.md

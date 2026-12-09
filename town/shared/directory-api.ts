@@ -1,0 +1,15 @@
+// Directory Durable Object 对 TownRoom 开放的 RPC 接口（Durable Object RPC）。
+// 实现在 worker/src/directory.ts；TownRoom 通过 env.DIRECTORY.get(idFromName('directory')) 调用。
+
+export interface TownMeta { slug: string; name: string; specialty: string | null; mapUrl: string }
+
+export interface DirectoryRpc {
+  /** 小镇信息；不存在返回 null。内置小镇（随代码发布的）也要能查到。 */
+  town(slug: string): Promise<TownMeta | null>;
+  /** 扣物品：数量不够返回 false，不扣。成功写账本。 */
+  take(uid: string, item: string, qty: number, reason: string): Promise<boolean>;
+  /** 加物品，写账本。 */
+  give(uid: string, item: string, qty: number, reason: string): Promise<void>;
+  /** 在线人数上报（TownRoom 在人数变化时调，用于小镇列表） */
+  reportOnline(slug: string, online: number): Promise<void>;
+}

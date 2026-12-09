@@ -1,0 +1,7 @@
+{
+  "compilerOptions": {
+    "target": "es2022", "module": "es2022", "moduleResolution": "bundler", "strict": true, "skipLibCheck": true,
+    "noEmit": true, "lib": ["es2022", "dom", "dom.iterable"], "types": ["@cloudflare/workers-types"], "isolatedModules": true
+  },
+  "include": ["shared", "worker/src", "worker/test", "client/src"]
+}
