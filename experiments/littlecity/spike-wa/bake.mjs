@@ -1,7 +1,9 @@
 #!/usr/bin/env node
-// 把一个 Little City 小镇烘焙成 make-map.mjs 认的输入：base.png、fg.png（暂时全透明）、bake.json、walk.json、doors.json。
-//   node spike-wa/bake.mjs --url http://127.0.0.1:5179 --out <目录> [--seed 7 | --code <分享码>] [--exit-url <门通往的地址>]
+// 把一个 Little City 小镇烘焙成 make-map.mjs 认的输入：base.png、fg.png、bake.json、walk.json、doors.json。
+//   node spike-wa/bake.mjs --url http://127.0.0.1:5179 --out <目录> [--seed 7 | --code <分享码>] [--exit-url <门通往的地址>] [--check <检查图路径>]
 // 需要 vite 开着（pnpm exec vite --port 5179）。画面 3072×3072，切成 96×96 个 32px 格子。
+// fg.png 用两遍渲染合成：A 是完整小镇，B 是同一地形去掉所有 blocks/edges 的 bare 版；
+// 两遍不同的像素就是「立在地上的东西」，其中画在占地格子北缘（画面上方）之上的部分放进 fg.png。
 import fs from 'node:fs';
 import path from 'node:path';
 import { chromium } from 'playwright';
@@ -20,9 +22,16 @@ page.on('pageerror', (e) => console.error('page error:', e.message));
 const qs = A.code ? `t=${encodeURIComponent(A.code)}` : `seed=${A.seed ?? 7}`;
 await page.goto(`${url}/spike-wa/index.html?${qs}`);
 await page.waitForFunction(() => window.__bake?.ready, null, { timeout: 120_000 });
-await page.evaluate(() => window.__bake.shot({ yaw: 0, pitch: 60, zoom: 1, target: [24, 0, 24] }, 3));
+const POSE = { yaw: 0, pitch: 60, zoom: 1, target: [24, 0, 24] };
+await page.evaluate((p) => window.__bake.shot(p, 3), POSE);
 await page.screenshot({ path: path.join(out, 'base.png') });
+// B 遍：同一机位渲染去掉 blocks/edges 的 bare 版，供 diff 出前景层。
+await page.evaluate(() => window.__bake.setBare(true));
+await page.evaluate((p) => window.__bake.shot(p, 3), POSE);
+await page.screenshot({ path: path.join(out, 'bare.png') });
+await page.evaluate(() => window.__bake.setBare(false));
 const cols = await page.evaluate(() => window.__bake.columns());
+const edges = await page.evaluate(() => window.__bake.edges());
 const code = await page.evaluate(() => window.__bake.code());
 await browser.close();
 
@@ -52,6 +61,31 @@ for (const c of land) {
   if (yBot > yTop) { paint(x0, yTop - TILE / 2, x1, yBot + TILE / 2, '.'); stairs++; }
 }
 
+// 1b. 栅栏和围墙挡路：world.edges 里的 fence/wall 是边不是格子。把每条边投影到画面上的线段，
+// 线段碰到的走路格子（格子的 32px 方块按人身宽度 16px 向外扩 8px）都涂成不能走，人就穿不过去。
+const segHitsRect = (p0, p1, x0, y0, x1, y1) => {
+  // 线段与矩形相交（分段采样足够密：最长 64px，每 2px 一个点）。
+  const len = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]);
+  for (let t = 0; t <= len; t += 2) {
+    const x = p0[0] + (p1[0] - p0[0]) * (t / len), y = p0[1] + (p1[1] - p0[1]) * (t / len);
+    if (x >= x0 && x < x1 && y >= y0 && y < y1) return true;
+  }
+  return false;
+};
+let fenced = 0;
+for (const e of edges) {
+  if (e.kind !== 'fence' && e.kind !== 'wall') continue;
+  // 边立在两侧较低那格的高度之上才挡得住人（在更低的地面上立的边，站在高处的人够不着它）。
+  if (e.y < Math.min(e.ha, e.hb)) continue;
+  const [p0, p1] = e.seg;
+  const bx0 = Math.max(0, Math.floor((Math.min(p0[0], p1[0]) - 8) / TILE)), bx1 = Math.min(N - 1, Math.floor((Math.max(p0[0], p1[0]) + 8) / TILE));
+  const by0 = Math.max(0, Math.floor((Math.min(p0[1], p1[1]) - 8) / TILE)), by1 = Math.min(N - 1, Math.floor((Math.max(p0[1], p1[1]) + 8) / TILE));
+  for (let j = by0; j <= by1; j++) for (let i = bx0; i <= bx1; i++) {
+    if (grid[j][i] === '#') continue;
+    if (segHitsRect(p0, p1, i * TILE - 8, j * TILE - 8, (i + 1) * TILE + 8, (j + 1) * TILE + 8)) { grid[j][i] = '#'; fenced++; }
+  }
+}
+
 // 2. 出生点：离岛中心最近的广场或路。
 const tileOf = (c) => { const [x0, y0, x1, y1] = rectOf(c); return [Math.floor((x0 + x1) / 2 / TILE), Math.floor((y0 + y1) / 2 / TILE)]; };
 const byCentre = (a, b) => Math.hypot(a.x - 24, a.z - 24) - Math.hypot(b.x - 24, b.z - 24);
@@ -78,13 +112,60 @@ const doors = {
   entries: entryCells.length ? [{ name: 'entry-1', cells: entryCells }] : [],
 };
 
-// 4. 前景（人走到房子后面时被房子挡住）这一版先不做：给一张全透明的图。
+// 4. 前景（人走到房子、树后面时被挡住）：A(完整小镇) 与 B(bare 版) 逐像素 diff，不同的像素就是立在地上的东西；
+// 其中画在某个占地格子半高处北缘（cut 线，画面上方）之上的部分才放进 fg.png——格子下半部分不放，
+// 否则人站在房子正南面也会被盖住。
 const { default: sharp } = await import(path.resolve(A.sharp ?? 'node_modules/sharp/lib/index.js'));
-await sharp({ create: { width: SIZE, height: SIZE, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } }).png().toFile(path.join(out, 'fg.png'));
+const rawOf = async (f) => (await sharp(f).ensureAlpha().raw().toBuffer({ resolveWithObject: true }));
+const imgA = await rawOf(path.join(out, 'base.png'));
+const imgB = await rawOf(path.join(out, 'bare.png'));
+const W = imgA.info.width, H = imgA.info.height;
+const pxA = imgA.data, pxB = imgB.data;
+// 遮罩：每个有立物的列，把它的占地格子半高北缘（c.cut 线段）以上、横向略放宽的区域标 1。
+const mask = new Uint8Array(W * H);
+const MARGIN = 6;
+for (const c of cols) {
+  if (!c.block) continue;
+  const [a0, a1] = c.cut;
+  const x0 = Math.max(0, Math.floor(Math.min(a0[0], a1[0]) - MARGIN));
+  const x1 = Math.min(W - 1, Math.ceil(Math.max(a0[0], a1[0]) + MARGIN));
+  for (let x = x0; x <= x1; x++) {
+    const t = Math.abs(a1[0] - a0[0]) < 1e-6 ? 0 : (x - a0[0]) / (a1[0] - a0[0]);
+    const yEdge = a0[1] + (a1[1] - a0[1]) * Math.min(1, Math.max(0, t));
+    const yTop = Math.max(0, Math.floor(yEdge));
+    for (let y = 0; y < yTop; y++) mask[y * W + x] = 1;
+  }
+}
+const fg = Buffer.alloc(W * H * 4);
+let fgPx = 0, diffPx = 0;
+for (let p = 0; p < W * H; p++) {
+  const o = p * 4;
+  const d = Math.max(Math.abs(pxA[o] - pxB[o]), Math.abs(pxA[o + 1] - pxB[o + 1]), Math.abs(pxA[o + 2] - pxB[o + 2]), Math.abs(pxA[o + 3] - pxB[o + 3]));
+  if (d > 16) {
+    diffPx++;
+    if (mask[p] && pxA[o + 3] > 0) { fg[o] = pxA[o]; fg[o + 1] = pxA[o + 1]; fg[o + 2] = pxA[o + 2]; fg[o + 3] = pxA[o + 3]; fgPx++; }
+  }
+}
+await sharp(fg, { raw: { width: W, height: H, channels: 4 } }).png().toFile(path.join(out, 'fg.png'));
+
+// 5. 检查图：base 上叠红色碰撞格 + fg 前景，保存到 --check 指定的路径（build.sh 传到 shots/fg-check.png）。
+if (A.check) {
+  const red = Buffer.alloc(W * H * 4);
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    if (grid[j][i] !== '#') continue;
+    for (let y = j * TILE; y < (j + 1) * TILE; y++) for (let x = i * TILE; x < (i + 1) * TILE; x++) {
+      const o = (y * W + x) * 4; red[o] = 255; red[o + 3] = 70;
+    }
+  }
+  const basePng = await sharp(path.join(out, 'base.png')).png().toBuffer();
+  const redPng = await sharp(red, { raw: { width: W, height: H, channels: 4 } }).png().toBuffer();
+  const fgPng = await sharp(path.join(out, 'fg.png')).png().toBuffer();
+  await sharp(basePng).composite([{ input: redPng, blend: 'over' }, { input: fgPng, blend: 'over' }]).png().toFile(A.check);
+}
 
 fs.writeFileSync(path.join(out, 'bake.json'), JSON.stringify({ cols: N, rows: N, tile: TILE }));
 fs.writeFileSync(path.join(out, 'walk.json'), JSON.stringify({ cols: N, rows: N, grid: grid.map((r) => r.join('')) }));
 fs.writeFileSync(path.join(out, 'doors.json'), JSON.stringify(doors));
 fs.writeFileSync(path.join(out, 'town.code.txt'), code);
 const walk = grid.flat().filter((v) => v !== '#').length;
-console.log(JSON.stringify({ out, tiles: N * N, walkable: walk, stairs, spawn: [si, sj], door: doorCells, entry: entryCells, codeChars: code.length }));
+console.log(JSON.stringify({ out, tiles: N * N, walkable: walk, stairs, fenced, fgPx, diffPx, spawn: [si, sj], door: doorCells, entry: entryCells, codeChars: code.length }));

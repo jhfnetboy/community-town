@@ -10,7 +10,8 @@ LC=${LC:-$HERE/../../../littlecity.io}
 SHARP=$HERE/node_modules/sharp/dist/index.mjs
 EXIT_URL=${EXIT_URL:-/~/towns/island-demo.wam}
 if [ -n "$CODE" ]; then SRC="--code $CODE"; else SRC="--seed ${1:-7}"; fi
-(cd "$LC" && node spike-wa/bake.mjs $SRC --out "$HERE/out" --sharp "$SHARP" --exit-url "$EXIT_URL")
+mkdir -p "$HERE/shots"
+(cd "$LC" && node spike-wa/bake.mjs $SRC --out "$HERE/out" --sharp "$SHARP" --exit-url "$EXIT_URL" --check "$HERE/shots/fg-check.png")
 rm -rf dist
 node node_modules/../../papercraft/island-bake/make-map.mjs --bake out --grid out/walk.json --doors out/doors.json --out dist \
   --name little-town --script track.js --map-name "Little City 烘焙小镇（实验）" --map-description "Little City (MIT) 生成的小镇，烘焙成 WorkAdventure 地图" >/dev/null

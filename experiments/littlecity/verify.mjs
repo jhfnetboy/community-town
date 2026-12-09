@@ -68,39 +68,71 @@ for (const key of ['ArrowUp', 'ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp',
 note('never inside a blocked cell', { samplesInBlocked: illegal, ok: illegal === 0 });
 await shot('02-walked');
 
-// 门：点门那一格，WorkAdventure 自己找路走过去，踩上去就换图。
+// 门：沿走路网格上的 BFS 路走到门那一格，踩上去就换图。
+// 走路模型（同 island-bake 的 verify）：身体 16×16（x-8..x+8, y..y+16），格中心是 (x, y+8)。
+// 每段直路走完后要重新对中到格中心——不对中就横向走会蹭到旁边红格的角，旧版就卡在这里。
 if (D.exits[0] && !process.argv.includes('--no-door')) {
   const [di, dj] = D.exits[0].cells[0];
-  // 在走路网格上找一条到门的路，每次点路上还在画面里的最远一格，WorkAdventure 自己走过去。
-  const bfs = (from) => {
+  const route = (from, to) => {
     const prev = new Map([[from.join(','), null]]);
     for (const q = [from]; q.length;) {
       const [i, j] = q.shift();
-      if (i === di && j === dj) break;
+      if (i === to[0] && j === to[1]) break;
       for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const k = `${i + a},${j + b}`; if (walkable(i + a, j + b) && !prev.has(k)) { prev.set(k, [i, j]); q.push([i + a, j + b]); } }
     }
-    const path = []; for (let c = [di, dj]; c; c = prev.get(c.join(','))) path.unshift(c);
-    return prev.has(`${di},${dj}`) ? path : null;
+    if (!prev.has(to.join(','))) return null;
+    const cells = []; for (let c = to; c; c = prev.get(c.join(','))) cells.unshift(c);
+    const runs = [];
+    for (let k = 1; k < cells.length; k++) {
+      const d = [cells[k][0] - cells[k - 1][0], cells[k][1] - cells[k - 1][1]];
+      if (runs.length && runs.at(-1).d[0] === d[0] && runs.at(-1).d[1] === d[1]) runs.at(-1).to = cells[k];
+      else runs.push({ d, to: cells[k] });
+    }
+    return runs;
   };
-  // 无头浏览器里点地面寻路没有反应，所以沿 BFS 找到的路，一段一段按住方向键走过去。
+  // 轻点方向键挪到 (tx, ty) 5px 内（避免按住冲过头把 16px 的身体蹭进旁边格）。
+  const settle = async (tx, ty) => {
+    for (let n = 0; n < 12; n++) {
+      const dx = tx - pos.x, dy = ty - pos.y;
+      if (Math.abs(dx) <= 5 && Math.abs(dy) <= 5) return;
+      const key = Math.abs(dx) > 5 ? (dx > 0 ? 'ArrowRight' : 'ArrowLeft') : (dy > 0 ? 'ArrowDown' : 'ArrowUp');
+      await page.keyboard.down(key); await page.waitForTimeout(Math.min(120, 15 + 2 * Math.max(Math.abs(dx), Math.abs(dy)))); await page.keyboard.up(key);
+      await page.waitForTimeout(250);
+    }
+  };
+  // 按住方向键直到 done(pos)、900ms 没动（被挡住）或超时。
+  const hold = async (key, done, maxMs = 15000) => {
+    const start = Date.now(); let last = { ...pos }, lastMove = Date.now(), why = 'timeout';
+    await page.keyboard.down(key);
+    while (Date.now() - start < maxMs) {
+      await page.waitForTimeout(25);
+      if (done(pos)) { why = 'reached'; break; }
+      if (page.url() !== before) { why = 'exited'; break; }
+      if (Math.abs(pos.x - last.x) + Math.abs(pos.y - last.y) > 0.5) { last = { ...pos }; lastMove = Date.now(); }
+      else if (Date.now() - lastMove > 900) { why = 'blocked'; break; }
+    }
+    await page.keyboard.up(key);
+    await page.waitForTimeout(300);
+    return why;
+  };
   const before = page.url();
   let changed = false, runs = 0;
-  const KEY = { '1,0': 'ArrowRight', '-1,0': 'ArrowLeft', '0,1': 'ArrowDown', '0,-1': 'ArrowUp' };
-  for (let round = 0; round < 80 && !changed; round++) {
-    const path = bfs(cellOf(pos));
-    if (!path) { note('door unreachable', { from: cellOf(pos) }); break; }
-    if (path.length < 2) { await page.waitForTimeout(1500); changed = page.url() !== before; break; }
-    const [dx, dy] = [path[1][0] - path[0][0], path[1][1] - path[0][1]];
-    let k = 1; while (k + 1 < path.length && path[k + 1][0] - path[k][0] === dx && path[k + 1][1] - path[k][1] === dy) k++;
-    const [ti, tj] = path[k];
-    const cx = ti * TILE + 16, cy = tj * TILE + 16 - 8;   // 身体中点 (x, y + 8) 对准格子中心
-    const done = () => (dx ? Math.abs(pos.x - cx) < 5 || Math.sign(cx - pos.x) !== dx : Math.abs(pos.y - cy) < 5 || Math.sign(cy - pos.y) !== dy);
-    const key = KEY[`${dx},${dy}`];
-    await page.keyboard.down(key); runs++;
-    for (let t = Date.now(); Date.now() - t < 8000 && !done(); ) { await page.waitForTimeout(15); if (page.url() !== before) { changed = true; break; } }
-    await page.keyboard.up(key);
-    await page.waitForTimeout(150);
-    if (page.url() !== before) changed = true;
+  for (let round = 0; round < 40 && !changed; round++) {
+    const from = cellOf(pos);
+    const segs = route(from, [di, dj]);
+    if (!segs) { note('door unreachable', { from }); break; }
+    if (!segs.length) { await page.waitForTimeout(1500); changed = page.url() !== before; break; }
+    await settle(from[0] * TILE + 16, from[1] * TILE + 16 - 8);
+    for (const r of segs) {
+      const tx = r.to[0] * TILE + 16, ty = r.to[1] * TILE + 16 - 8;
+      const key = r.d[0] > 0 ? 'ArrowRight' : r.d[0] < 0 ? 'ArrowLeft' : r.d[1] > 0 ? 'ArrowDown' : 'ArrowUp';
+      const done = r.d[0] > 0 ? (p) => p.x >= tx - 12 : r.d[0] < 0 ? (p) => p.x <= tx + 12 : r.d[1] > 0 ? (p) => p.y >= ty - 12 : (p) => p.y <= ty + 12;
+      const why = await hold(key, done); runs++;
+      if (page.url() !== before) { changed = true; break; }
+      if (why !== 'reached') break;   // 卡住：下一轮从当前位置重新 BFS
+      await settle(tx, ty);
+      if (page.url() !== before) { changed = true; break; }
+    }
   }
   await page.waitForTimeout(6000);
   note('door', { target: D.exits[0].url, url: page.url(), changed, runs, lastCell: pos && cellOf(pos) });
