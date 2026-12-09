@@ -1,0 +1,18 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "community-town",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": true },
+  "vars": {
+    "DOMAIN": "town.aastar.io",
+    "START_ROOM_URL": "/_/global/town.aastar.io/maps/littletown/little-town.tmj"
+  },
+  "containers": [
+    { "class_name": "WaContainer", "image": "./container/Dockerfile", "instance_type": "standard-1", "max_instances": 1 }
+  ],
+  "durable_objects": { "bindings": [{ "name": "WA", "class_name": "WaContainer" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["WaContainer"] }],
+  "observability": { "enabled": true }
+}
