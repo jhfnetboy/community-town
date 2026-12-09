@@ -279,6 +279,18 @@ services:
       traefik.http.services.manager.loadbalancer.server.port: "3000"
     restart: ${RESTART_POLICY}
 
+  # Little City (github.com/yaoderek/littlecity.io, MIT) 的小镇编辑器，构建产物放在 web/city（不进仓库），挂在 /city/ 下。
+  city:
+    image: nginx:1.27-alpine
+    volumes:
+      - ../web/city:/usr/share/nginx/html/city:ro
+    labels:
+      traefik.enable: "true"
+      traefik.http.routers.city.rule: "Host(`${DOMAIN}`) && PathPrefix(`/city`)"
+      traefik.http.routers.city.entryPoints: "web"
+      traefik.http.services.city.loadbalancer.server.port: "80"
+    restart: ${RESTART_POLICY}
+
 volumes:
   redisdata:
   map-storage-data:
