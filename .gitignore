@@ -5,3 +5,4 @@ experiments/littlecity/out/
 experiments/littlecity/dist/
 experiments/littlecity/shots/
 experiments/littlecity/node_modules
+server/upstream/
