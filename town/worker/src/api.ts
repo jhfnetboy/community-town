@@ -3,6 +3,7 @@ import { parseTmj, type Tmj } from '../../shared/tmj';
 import { safeEqual, signSession, tokenOf, verifySession } from './auth';
 import type { DirectoryApi } from './directory';
 import { directoryOf, type Env } from './env';
+import type { TownRoom } from './room';
 import { CodedError, checkLabel, checkNote, checkSkin, checkSlug, cleanPersonName } from './market';
 
 const STATUS: Record<string, number> = {
@@ -202,6 +203,9 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
   match = /^\/api\/towns\/([^/]+)\/files\/(.+)$/.exec(path);
   if (req.method === 'PUT' && match) return putTownFile(req, env, decodePart(match[1] ?? '', 'bad_path'), match[2] ?? '');
 
+  match = /^\/api\/admin\/towns\/([^/]+)\/plots\/([^/]+)\/release$/.exec(path);
+  if (req.method === 'POST' && match) return releasePlot(req, env, decodePart(match[1] ?? '', 'bad_request'), decodePart(match[2] ?? '', 'bad_request'));
+
   match = /^\/api\/applications\/([^/]+)\/approve$/.exec(path);
   if (req.method === 'POST' && match) return approveApplication(req, env, decodePart(match[1] ?? '', 'bad_request'));
 
@@ -244,6 +248,18 @@ async function postApplication(req: Request, env: Env): Promise<Response> {
 async function approveApplication(req: Request, env: Env, id: string): Promise<Response> {
   if (!adminOk(req, env)) throw new CodedError('unauthorized', '需要管理员令牌');
   return json(await directoryStub(env).approve(id));
+}
+
+/** 管理员把一块地恢复成无主（清理测试占用、处理纠纷）。要管理员令牌。 */
+async function releasePlot(req: Request, env: Env, slugRaw: string, plotId: string): Promise<Response> {
+  if (!adminOk(req, env)) throw new CodedError('unauthorized', '需要管理员令牌');
+  const slug = checkSlug(slugRaw);
+  if (!/^[A-Za-z0-9_-]{1,40}$/.test(plotId)) throw new CodedError('bad_request', '地块编号不合法');
+  if (!(await directoryStub(env).town(slug))) throw new CodedError('not_found', '没有这个小镇');
+  const room = env.TOWN_ROOM.get(env.TOWN_ROOM.idFromName(slug)) as unknown as DurableObjectStub<TownRoom>;
+  const r = await room.adminReleasePlot(slug, plotId);
+  if (!r.ok) throw new CodedError(r.code === 'busy' ? 'conflict' : 'not_found', r.code === 'busy' ? '这块地正忙，请稍后再试' : '没有这块地');
+  return json({ released: r.released, plot: r.plot });
 }
 
 async function postTown(req: Request, env: Env): Promise<Response> {
