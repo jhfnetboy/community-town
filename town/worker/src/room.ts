@@ -10,6 +10,7 @@ import {
 } from '../../shared/protocol';
 import { cellAt, cellCenter, parseTmj, type ParsedMap, type Tmj } from '../../shared/tmj';
 import { CROPS, plotCost, seedOf } from '../../shared/items';
+import { ledgerReason } from './market';
 import {
   GroupSim, RateLimiter, defaultViewport, diffVisible, newMoveState, sameSet, validateMove, zoneOf, zonesOfViewport,
   type GroupDelta, type MoveState,
@@ -427,7 +428,7 @@ export class TownRoom extends DurableObject<Env> {
         const cost = plotCost(kind, pay);
         if (!cost) { this.push(c, { k: 'n', text: '不能用这个付款' }); return; }
         const dir = directoryOf(this.env);
-        const ok = await dir.take(uid, cost.item, cost.qty, `buy:${this.slug}:${id}`);
+        const ok = await dir.take(uid, cost.item, cost.qty, ledgerReason('buy', this.slug, id));
         if (!ok) { this.push(c, { k: 'n', text: cost.item === 'coin' ? '金币不够' : '作物不够' }); return; }
         try {
           sql.exec(
@@ -437,7 +438,7 @@ export class TownRoom extends DurableObject<Env> {
           );
         } catch (e) {
           // 退款也失败时只能记日志（账本里有 buy 那笔扣款，可据此人工补回），不能让它盖掉原来的错误
-          await dir.give(uid, cost.item, cost.qty, `buy-refund:${this.slug}:${id}`)
+          await dir.give(uid, cost.item, cost.qty, ledgerReason('buy-refund', this.slug, id))
             .catch((refundErr) => console.error('buy refund failed', this.slug, id, uid, cost.item, cost.qty, refundErr));
           throw e;
         }
@@ -452,7 +453,7 @@ export class TownRoom extends DurableObject<Env> {
       return;
     }
 
-    if (def.kind !== 'garden') { this.push(c, { k: 'n', text: '建房地不能种菜' }); return; }
+    if (def.kind !== 'garden') { this.push(c, { k: 'n', text: def.kind === 'lot' ? '建房地不能种菜' : '这块地不能种东西' }); return; }
     if (!row || row.owner !== uid) { this.push(c, { k: 'n', text: '这不是你的地' }); return; }
 
     if (op === 'plant') {
@@ -463,14 +464,15 @@ export class TownRoom extends DurableObject<Env> {
       this.busyPlots.add(id);
       try {
         const dir = directoryOf(this.env);
-        const ok = await dir.take(uid, `seed:${crop}`, 1, `plant:${this.slug}:${id}`);
+        const ok = await dir.take(uid, `seed:${crop}`, 1, ledgerReason('plant', this.slug, id));
         if (!ok) { this.push(c, { k: 'n', text: '背包里没有这种种子' }); return; }
         const now = Date.now();
         try {
           sql.exec('UPDATE plots SET crop = ?, planted_at = ?, ready_at = ? WHERE id = ? AND owner = ?', crop, now, now + CROPS[crop]!.growMs, id, uid);
         } catch (e) {
           // 写库失败：把种子还回去
-          await dir.give(uid, `seed:${crop}`, 1, `plant-refund:${this.slug}:${id}`).catch(() => {});
+          await dir.give(uid, `seed:${crop}`, 1, ledgerReason('plant-refund', this.slug, id))
+            .catch((refundErr) => console.error('plant refund failed', this.slug, id, uid, crop, refundErr));
           throw e;
         }
         this.broadcastPlot(id);
@@ -494,7 +496,7 @@ export class TownRoom extends DurableObject<Env> {
       // 先清空地块（防止重复收），发放失败再恢复
       sql.exec('UPDATE plots SET crop = NULL, planted_at = NULL, ready_at = NULL WHERE id = ? AND owner = ?', id, uid);
       try {
-        await directoryOf(this.env).give(uid, `crop:${crop.id}`, qty, `harvest:${this.slug}:${id}`);
+        await directoryOf(this.env).give(uid, `crop:${crop.id}`, qty, ledgerReason('harvest', this.slug, id));
       } catch (e) {
         sql.exec('UPDATE plots SET crop = ?, planted_at = ?, ready_at = ? WHERE id = ? AND owner = ?', row.crop, row.planted_at, row.ready_at, id, uid);
         throw e;
