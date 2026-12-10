@@ -7,7 +7,7 @@ import type { DirectoryRpc, TownMeta } from '../../shared/directory-api';
 import { STARTER_KIT } from '../../shared/items';
 import {
   CodedError, canonSpecialty, checkIp, checkLabel, checkMove, checkNote, checkSkin, checkSlug, checkUuid,
-  cleanPersonName, freezeOffer, grant, releaseOffer, sellToStation, settleOffer, takeFrom, giveTo,
+  cleanPersonName, freezeOffer, grant, rateStep, releaseOffer, sellToStation, settleOffer, takeFrom, giveTo,
   type Balances, type LedgerEntry, type OfferTerms,
 } from './market';
 
@@ -23,7 +23,7 @@ export interface OfferView {
   town: string; status: string; created: number;
 }
 export interface DirectoryApi extends DirectoryRpc {
-  upsertUser(uid: string, name: string, skin: string): Promise<UserBundle>;
+  upsertUser(uid: string, name: string, skin: string, ip: string): Promise<UserBundle>;
   me(uid: string): Promise<UserBundle | null>;
   listTowns(): Promise<TownView[]>;
   townDetail(slug: string): Promise<TownView | null>;
@@ -50,6 +50,8 @@ interface OfferRow {
 
 const HOUR_MS = 60 * 60 * 1000;
 const APPLY_LIMIT = 10;
+/** 同一个 IP 每小时最多新建这么多游客（新手包里有种子和金币，防止开小号刷）。登录已有账号不算。 */
+const GUEST_LIMIT = 30;
 
 function textOrNull(value: unknown): string | null {
   return typeof value === 'string' && value !== '' ? value : null;
@@ -256,18 +258,16 @@ export class Directory extends DurableObject<Env> implements DirectoryRpc {
     if (String(row.community_id) !== communityId) throw new CodedError('forbidden', '这个小镇不属于当前社区');
   }
 
-  #consumeRate(ip: string, now: number): void {
-    const row = this.#rows<{ window_start: number; n: number }>(`SELECT window_start, n FROM rate WHERE ip = ?`, ip)[0];
-    if (!row || now - Number(row.window_start) >= HOUR_MS) {
-      this.#exec(
-        `INSERT INTO rate (ip, window_start, n) VALUES (?, ?, 1)
-         ON CONFLICT(ip) DO UPDATE SET window_start = excluded.window_start, n = 1`,
-        ip, now,
-      );
-      return;
-    }
-    if (Number(row.n) >= APPLY_LIMIT) throw new CodedError('rate_limited', '申请太频繁，请一小时后再试');
-    this.#exec(`UPDATE rate SET n = n + 1 WHERE ip = ?`, ip);
+  /** 按 key 限流（key 例如 IP，或 guest:IP），每小时最多 limit 次；超了抛 rate_limited，事务回滚。 */
+  #consumeRate(key: string, now: number, limit: number, message: string): void {
+    const row = this.#rows<{ window_start: number; n: number }>(`SELECT window_start, n FROM rate WHERE ip = ?`, key)[0];
+    const step = rateStep(row ? { windowStart: Number(row.window_start), n: Number(row.n) } : null, now, limit, HOUR_MS);
+    if (!step.ok) throw new CodedError('rate_limited', message);
+    this.#exec(
+      `INSERT INTO rate (ip, window_start, n) VALUES (?, ?, ?)
+       ON CONFLICT(ip) DO UPDATE SET window_start = excluded.window_start, n = excluded.n`,
+      key, step.windowStart, step.n,
+    );
   }
 
   async town(slug: string): Promise<TownMeta | null> {
@@ -309,15 +309,18 @@ export class Directory extends DurableObject<Env> implements DirectoryRpc {
     });
   }
 
-  async upsertUser(uid: string, name: string, skin: string): Promise<UserBundle> {
+  async upsertUser(uid: string, name: string, skin: string, ip: string): Promise<UserBundle> {
     const id = checkUuid(uid, '用户');
     const clean = cleanPersonName(name);
     const chosen = checkSkin(skin);
+    const cleanIp = checkIp(ip);
     return this.#tx(() => {
       const existing = this.#rows<{ id: string }>(`SELECT id FROM users WHERE id = ?`, id)[0];
       if (existing) {
         this.#exec(`UPDATE users SET name = ?, skin = ? WHERE id = ?`, clean, chosen, id);
       } else {
+        // 本地开发没有 CF-Connecting-IP（统一记成 unknown），不限，免得 e2e 跑几轮就被挡；线上每个请求都带真实 IP。
+        if (cleanIp !== 'unknown') this.#consumeRate(`guest:${cleanIp}`, Date.now(), GUEST_LIMIT, '新建游客太频繁，请一小时后再试');
         this.#exec(`INSERT INTO users (id, name, skin, created) VALUES (?, ?, ?, ?)`, id, clean, chosen, Date.now());
         this.#applyLedger(grant({}, id, STARTER_KIT, 'starter').ledger);
       }
@@ -351,7 +354,7 @@ export class Directory extends DurableObject<Env> implements DirectoryRpc {
     const id = crypto.randomUUID();
     const created = Date.now();
     this.#tx(() => {
-      this.#consumeRate(cleanIp, created);
+      this.#consumeRate(cleanIp, created, APPLY_LIMIT, '申请太频繁，请一小时后再试');
       this.#exec(
         `INSERT INTO applications (id, name, contact, note, status, created, community_id) VALUES (?, ?, ?, ?, 'pending', ?, NULL)`,
         id, name, contact, note, created,

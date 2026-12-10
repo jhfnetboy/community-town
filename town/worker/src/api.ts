@@ -225,7 +225,7 @@ async function postSession(req: Request, env: Env): Promise<Response> {
   const skin = checkSkin(body.skin);
   const old = await verifySession(env.SECRET, tokenOf(req));
   const uid = old?.uid ?? crypto.randomUUID();
-  const bundle = await directoryStub(env).upsertUser(uid, name, skin);
+  const bundle = await directoryStub(env).upsertUser(uid, name, skin, clientIp(req));
   const token = await signSession(env.SECRET, { uid: bundle.user.id, name: bundle.user.name, skin: bundle.user.skin });
   return json({ token, user: bundle.user, inventory: bundle.inventory });
 }
