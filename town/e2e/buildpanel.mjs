@@ -99,6 +99,13 @@ await p.evaluate(async () => {
 await sleep(800);
 const inv0 = await bag();
 check('背包里买到建材', inv0['mat:wood'] === 5 && inv0['mat:paper'] === 2 && inv0['mat:stone'] === 10, JSON.stringify(inv0));
+await p.evaluate(() => {
+  const row = [...document.querySelectorAll('.modal .item')].find((r) => r.textContent.includes('Carrot seeds'));
+  [...(row?.querySelectorAll('button') ?? [])].find((x) => x.textContent === 'Buy 1')?.click();
+});
+await sleep(1200);
+const invSeed = await bag();
+check('背包里买到种子（胡萝卜 3 金币）', invSeed['seed:carrot'] === (inv0['seed:carrot'] ?? 0) + 1 && invSeed.coin === inv0.coin - 3, JSON.stringify(invSeed));
 await closeModals(); await sleep(300);
 
 await p.keyboard.press('Space'); await sleep(800);

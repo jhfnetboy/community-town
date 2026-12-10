@@ -1,7 +1,7 @@
 // DOM 面板：顶栏、聊天、地块、背包、集市。所有用户文本都经 h() 走 text node。
 import { CHAT_MAX } from '../../shared/protocol';
 import type { PlotState } from '../../shared/protocol';
-import { CROPS, ITEM_NAMES, MATERIALS, MATERIAL_SPECIALTY, materialPrice, plotCost, sellPriceOf, stageOf } from '../../shared/items';
+import { CROPS, ITEM_NAMES, MATERIALS, MATERIAL_SPECIALTY, SEED_PRICE, materialPrice, plotCost, sellPriceOf, stageOf, stationPrice } from '../../shared/items';
 import { api, cropName, fetchInventory, fetchMarket, itemLabel, sellCrop, type Inventory, type TownItem } from './api';
 import { clear, h, modal, toast, add, del, langSelect } from './dom';
 import { t } from './i18n';
@@ -209,6 +209,18 @@ export async function openBag(townSlug: () => string, buy: (item: string, qty: n
     clear(body);
     add(body, h('div', { class: 'item' }, itemLabel('coin'), h('b', null, `×${inv.coin ?? 0}`)));
     const slug = townSlug();
+    add(body, h('h4', null, t('bag.seeds')));
+    for (const crop of Object.values(CROPS)) {
+      const id = `seed:${crop.id}`;
+      const price = stationPrice(id, slug);
+      if (price == null) continue;
+      add(body, h('div', { class: 'item' },
+        itemLabel(id),
+        h('b', null, `×${inv[id] ?? 0}`),
+        h('span', { class: 'dim' }, t('bag.unit', { price })),
+        h('button', { class: 'btn small', onclick: () => buy(id, 1) }, t('bag.buy1')),
+        h('button', { class: 'btn small', onclick: () => buy(id, 5) }, t('bag.buy5'))));
+    }
     add(body, h('h4', null, t('bag.materials')));
     for (const mat of Object.values(MATERIALS)) {
       const price = materialPrice(mat.id, slug);
@@ -221,9 +233,11 @@ export async function openBag(townSlug: () => string, buy: (item: string, qty: n
         h('button', { class: 'btn small', onclick: () => buy(mat.id, 1) }, t('bag.buy1')),
         h('button', { class: 'btn small', onclick: () => buy(mat.id, 10) }, t('bag.buy10'))));
     }
-    const ents = Object.entries(inv).filter(([k]) => k !== 'coin' && !Object.hasOwn(MATERIALS, k));
-    const holdingMat = Object.keys(MATERIALS).some((id) => (inv[id] ?? 0) > 0);
-    if (!ents.length && !holdingMat) add(body, t('bag.empty'));
+    const heldSeed = (k: string) => k.startsWith('seed:') && Object.hasOwn(SEED_PRICE, k.slice(5));
+    const ents = Object.entries(inv).filter(([k]) => k !== 'coin' && !Object.hasOwn(MATERIALS, k) && !heldSeed(k));
+    const holdingShop = Object.keys(MATERIALS).some((id) => (inv[id] ?? 0) > 0)
+      || Object.keys(SEED_PRICE).some((id) => (inv[`seed:${id}`] ?? 0) > 0);
+    if (!ents.length && !holdingShop) add(body, t('bag.empty'));
     for (const [k, n] of ents) {
       const price = sellPriceOf(k);
       const row = h('div', { class: 'item' }, itemLabel(k), h('b', null, `×${n}`));
