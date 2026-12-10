@@ -1,5 +1,5 @@
 // 首页：小镇卡片列表 + 起名选角色。
-import { createSession, fetchTowns, loadSession, clearSession, specialtyLabel, type Stored } from './api';
+import { createSession, fetchAdmin, fetchTowns, loadSession, clearSession, specialtyLabel, type Stored } from './api';
 import { h, clear, toast, add, del } from './dom';
 import { listSkins, skinCss, skinUrl } from './skins';
 
@@ -55,12 +55,16 @@ export function renderHome(root: HTMLElement): void {
   };
   renderWho();
 
+  // 小镇编辑器链接只给管理员；拿不到身份就不显示
+  const footer = h('footer', null);
+  if (loadSession()) void fetchAdmin().then((ok) => { if (ok) add(footer, h('a', { href: '/city/' }, '小镇编辑器')); });
+
   add(root, h('main', { class: 'home' },
     h('h1', null, '🏘 社区小镇'), h('div', { class: 'sub' }, 'Community Town'),
     h('p', { class: 'lead' }, '一起在小镇里散步、聊天、种菜、赶集。'),
     h('section', { class: 'card who-card' }, who),
     h('h2', null, '选一个小镇'), cards,
-    h('footer', null, h('a', { href: '/city/' }, '小镇编辑器'))));
+    footer));
 
   void fetchTowns().then((towns) => {
     clear(cards);

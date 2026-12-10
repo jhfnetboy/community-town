@@ -2,6 +2,7 @@
 import type { PlotState } from '../../../shared/protocol';
 import { CROPS, stageOf } from '../../../shared/items';
 import { rectOutline, type LiveData, type Vec3 } from './mapping';
+import { plotLabel } from '../plotlabel';
 
 type W2S = (p: Vec3) => [number, number];
 
@@ -31,7 +32,7 @@ export class PlotOverlay {
       const o = this.outline(p);
       if (o.pts.length < 3) continue;
       const mine = p.owner === myId;
-      const col = p.kind === 'shop' ? '90,160,224' : mine ? '63,174,90' : p.owner ? '224,160,64' : '255,255,255';
+      const col = p.kind === 'shop' ? '90,160,224' : p.kind === 'lot' ? '176,142,224' : mine ? '63,174,90' : p.owner ? '224,160,64' : '255,255,255';
       ctx.beginPath();
       o.pts.forEach((q, i) => { const s = w2s(q); if (i) ctx.lineTo(s[0], s[1]); else ctx.moveTo(s[0], s[1]); });
       ctx.closePath();
@@ -51,7 +52,7 @@ export class PlotOverlay {
         ctx.font = `${st === 2 ? 30 : 26}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
         ctx.fillText(emoji, cx, cy - 6);
       }
-      const label = p.kind === 'shop' ? '商店' : p.owner ? (mine ? '我的菜地' : (p.ownerName ?? '')) : '无主';
+      const label = plotLabel(p, mine);
       if (label) {
         ctx.font = '11px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
         ctx.lineWidth = 3; ctx.strokeStyle = '#3a2a1a'; ctx.fillStyle = '#fff';

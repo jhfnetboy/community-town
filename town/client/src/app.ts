@@ -4,7 +4,7 @@ import type { ClientMsg, Dir, Ev, PlotState, ServerMsg } from '../../shared/prot
 import { SLUG_RE } from '../../shared/protocol';
 import { parseTmj, cellCenter, type Tmj } from '../../shared/tmj';
 import type { ExitTarget } from '../../shared/exits';
-import { clearSession, fetchTowns, type Stored, type TownItem } from './api';
+import { clearSession, fetchAdmin, fetchTowns, type Stored, type TownItem } from './api';
 import { h, toast, add, del } from './dom';
 import { Net } from './net';
 import { NearbyPanel } from './rtc';
@@ -57,6 +57,7 @@ export class GameApp implements SceneHost {
       },
     });
     this.top = new TopBar((s) => this.switchTown({ slug: s, entry: null }), () => void openBag(), () => openMarket(this.myId), name);
+    if (!opts.offline) void fetchAdmin().then((ok) => this.top.setAdmin(ok));
     this.chat = new ChatPanel(
       (text, scope) => { this.send({ t: 'chat', text, scope }); },
       (e) => { this.send({ t: 'emote', e }); this.scene?.showMyEmote(e); });
@@ -121,7 +122,7 @@ export class GameApp implements SceneHost {
   plotHint(p: PlotState | null): void {
     if (!p) { this.hint.classList.add('hide'); return; }
     const mine = p.owner === this.myId;
-    this.hint.textContent = !p.owner ? '空地：按空格认领' : mine ? '你的菜地：按空格操作' : '按空格查看';
+    this.hint.textContent = !p.owner ? '待售：按空格查看' : mine ? (p.kind === 'lot' ? '你的建房地：按空格查看' : '你的菜地：按空格操作') : '按空格查看';
     this.hint.classList.remove('hide');
   }
 
