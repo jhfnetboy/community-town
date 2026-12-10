@@ -247,7 +247,11 @@ export async function openBag(townSlug: () => string, buy: (item: string, qty: n
   try {
     const inv = await fetchInventory();
     if (seen === bagRev && showBag === render) render(inv);
-  } catch (e) { clear(body); add(body, String(e instanceof Error ? e.message : e)); }
+  } catch (e) {
+    // bag 事件已经画出正确的背包时，读取失败不要拿错误文字盖掉它（#21 评审）
+    if (seen !== bagRev || showBag !== render) return;
+    clear(body); add(body, String(e instanceof Error ? e.message : e));
+  }
 }
 
 // ───────────── 集市 ─────────────
