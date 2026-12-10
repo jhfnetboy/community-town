@@ -9,7 +9,7 @@ import { h, toast, add, del } from './dom';
 import { t } from './i18n';
 import { Net } from './net';
 import { NearbyPanel } from './rtc';
-import { ChatPanel, PlotPanel, TopBar, openBag, openMarket } from './panels';
+import { ChatPanel, PlotPanel, TopBar, applyBag, openBag, openMarket } from './panels';
 import { TownScene, type SceneHost } from './scene';
 import { isTyping } from './dom';
 import { LiveLayer } from './live/layer';
@@ -57,7 +57,7 @@ export class GameApp implements SceneHost {
         this.setBanner(`${msg || code}`, true);
       },
     });
-    this.top = new TopBar((s) => this.switchTown({ slug: s, entry: null }), () => void openBag(), () => openMarket(this.myId), name);
+    this.top = new TopBar((s) => this.switchTown({ slug: s, entry: null }), () => void openBag(() => this.slug, (item, qty) => this.send({ t: 'buy', item, qty })), () => openMarket(this.myId), name);
     if (!opts.offline) void fetchAdmin().then((ok) => this.top.setAdmin(ok));
     this.chat = new ChatPanel(
       (text, scope) => { this.send({ t: 'chat', text, scope }); },
@@ -234,6 +234,7 @@ export class GameApp implements SceneHost {
         case 'c': this.chat.add(e.scope, e.name, e.text); break;
         case 's': this.nearby.onSignal(e.from, e.data); break;
         case 'n': toast(e.text); break;
+        case 'bag': applyBag(e.inventory); break;
         case 'p': this.plotPanel.update(e.plot); break;
         default: break;
       }
