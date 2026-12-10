@@ -87,6 +87,13 @@ export function canonSpecialty(value: unknown): string {
   throw new CodedError('bad_request', '特产要是作物或它的种子，例如 tulip 或 seed:tulip');
 }
 
+/** 固定窗口限流的一步：窗口过期或没有记录就从 1 重新计；已满返回 ok:false，计数不变。 */
+export function rateStep(row: { windowStart: number; n: number } | null, now: number, limit: number, windowMs: number): { ok: boolean; windowStart: number; n: number } {
+  if (!row || now - row.windowStart >= windowMs) return { ok: true, windowStart: now, n: 1 };
+  if (row.n >= limit) return { ok: false, windowStart: row.windowStart, n: row.n };
+  return { ok: true, windowStart: row.windowStart, n: row.n + 1 };
+}
+
 export function checkMove(uid: string, item: string, qty: number, reason: string): void {
   if (typeof uid !== 'string' || !ACTOR_RE.test(uid)) throw new CodedError('bad_request', '用户 id 不合法');
   if (typeof item !== 'string' || !isItem(item)) throw new CodedError('bad_request', '不是已知物品');

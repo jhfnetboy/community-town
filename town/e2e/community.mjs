@@ -95,6 +95,19 @@ check('小镇详情里有这扇门', JSON.stringify(detail.j.doors ?? []).includ
 const list = await call('/api/towns');
 check('新小镇出现在小镇列表', slugs.every((sl) => list.j.towns.some((t) => t.slug === sl)));
 
+// ── 游客注册限流：同一 IP 每小时最多新建 30 个游客；本地用 CF-Connecting-IP 模拟（每次跑用新的随机 IP）──
+const ip = `10.${(Date.now() >> 16) & 255}.${(Date.now() >> 8) & 255}.${Date.now() & 255}`;
+const newGuest = (n, h = {}) => call('/api/session', { method: 'POST', headers: { 'cf-connecting-ip': ip, ...h }, body: { name: `限${n}`, skin: 'a' } });
+let first = null, allOk = true;
+for (let i = 0; i < 30; i++) { const r = await newGuest(i); allOk &&= r.status === 200; first ??= r.j; }
+check('同一 IP 一小时内新建 30 个游客都成功', allOk);
+const over = await newGuest(31);
+check('第 31 个新游客被限流 → 429', over.status === 429, `${over.status} ${JSON.stringify(over.j)}`);
+const again = await newGuest(0, { authorization: `Bearer ${first?.token}` });
+check('已有账号从同一 IP 重新登录不受限', again.status === 200 && again.j.user?.id === first?.user?.id, `${again.status}`);
+const other = await call('/api/session', { method: 'POST', headers: { 'cf-connecting-ip': ip + '1' }, body: { name: '别处', skin: 'a' } });
+check('别的 IP 不受影响', other.status === 200, `${other.status}`);
+
 const badN = results.filter((r) => !r.ok);
 console.log(`\n${results.length - badN.length}/${results.length} 通过`);
 process.exit(badN.length ? 1 : 0);
