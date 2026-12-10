@@ -10,6 +10,13 @@ export interface DirectoryRpc {
   take(uid: string, item: string, qty: number, reason: string): Promise<boolean>;
   /** 加物品，写账本。 */
   give(uid: string, item: string, qty: number, reason: string): Promise<void>;
+  /**
+   * 一次扣多种物品。全部够才扣，不够返回 false，一种都不动。
+   * 空对象返回 true。
+   */
+  takeItems(uid: string, items: { [item: string]: number }, reason: string): Promise<boolean>;
+  /** 一次加多种物品，写账本。空对象直接返回。 */
+  giveItems(uid: string, items: { [item: string]: number }, reason: string): Promise<void>;
   /** 在线人数上报（TownRoom 在人数变化时调，用于小镇列表） */
   reportOnline(slug: string, online: number): Promise<void>;
   /**

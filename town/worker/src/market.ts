@@ -156,6 +156,42 @@ export function giveTo(bal: Balances, uid: string, item: string, qty: number, re
   };
 }
 
+/**
+ * 一次扣多种物品。先确认每一种都够，再扣；有一种不够就 ok:false，入参不动，也不产生半截账本。
+ * 空对象直接成功（什么都不扣）。
+ */
+export function takeItems(bal: Balances, uid: string, items: { [item: string]: number }, reason: string): Result {
+  const entries = Object.entries(items);
+  if (entries.length === 0) return { ok: true, inventory: bal, ledger: [] };
+  for (const [item, qty] of entries) checkMove(uid, item, qty, reason);
+  for (const [item, qty] of entries) {
+    if (have(bal, uid, item) < qty) return { ok: false, code: 'conflict', message: '数量不够' };
+  }
+  let inventory = bal;
+  const ledger: LedgerEntry[] = [];
+  for (const [item, qty] of entries) {
+    const next = takeFrom(inventory, uid, item, qty, reason);
+    if (!next.ok) return next;
+    inventory = next.inventory;
+    ledger.push(...next.ledger);
+  }
+  return { ok: true, inventory, ledger };
+}
+
+/** 一次加多种物品。空对象不记账，入参原样返回。 */
+export function giveItems(bal: Balances, uid: string, items: { [item: string]: number }, reason: string): { inventory: Balances; ledger: LedgerEntry[] } {
+  const entries = Object.entries(items);
+  if (entries.length === 0) return { inventory: bal, ledger: [] };
+  let inventory = bal;
+  const ledger: LedgerEntry[] = [];
+  for (const [item, qty] of entries) {
+    const next = giveTo(inventory, uid, item, qty, reason);
+    inventory = next.inventory;
+    ledger.push(...next.ledger);
+  }
+  return { inventory, ledger };
+}
+
 /** 把一组发放（新手包）收成一次余额和多条账。 */
 export function grant(bal: Balances, uid: string, items: { [item: string]: number }, reason: string): { inventory: Balances; ledger: LedgerEntry[] } {
   let inventory = bal;

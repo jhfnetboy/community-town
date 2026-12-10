@@ -7,7 +7,7 @@ import type { DirectoryRpc, TownMeta } from '../../shared/directory-api';
 import { STARTER_KIT, materialPrice } from '../../shared/items';
 import {
   CodedError, buyFromStation, canonSpecialty, checkIp, checkLabel, checkMove, checkNote, checkSkin, checkSlug, checkUuid,
-  cleanPersonName, freezeOffer, grant, guestRateExempt, ledgerReason, rateStep, releaseOffer, sellToStation, settleOffer, takeFrom, giveTo,
+  cleanPersonName, freezeOffer, giveItems as creditItems, grant, guestRateExempt, ledgerReason, rateStep, releaseOffer, sellToStation, settleOffer, takeFrom, giveTo, takeItems as debitItems,
   type Balances, type LedgerEntry, type OfferTerms,
 } from './market';
 
@@ -292,6 +292,40 @@ export class Directory extends DurableObject<Env> implements DirectoryRpc {
     checkMove(id, item, qty, reason);
     this.#tx(() => {
       const result = giveTo(this.#balances([id]), id, item, qty, reason);
+      this.#applyLedger(result.ledger);
+    });
+  }
+
+  /** 物品表必须是普通对象。数量和原因不合法就抛错，不进事务。 */
+  #itemBag(uid: string, items: unknown, reason: string): { [item: string]: number } {
+    if (items == null || typeof items !== 'object' || Array.isArray(items)) throw new CodedError('bad_request', '物品不合法');
+    const bag: { [item: string]: number } = {};
+    for (const [item, qty] of Object.entries(items as Record<string, unknown>)) {
+      if (typeof qty !== 'number') throw new CodedError('bad_request', '数量要是 1 到 999 的整数');
+      checkMove(uid, item, qty, reason);
+      bag[item] = qty;
+    }
+    return bag;
+  }
+
+  async takeItems(uid: string, items: { [item: string]: number }, reason: string): Promise<boolean> {
+    const id = checkUuid(uid, '用户');
+    const bag = this.#itemBag(id, items, reason);
+    if (Object.keys(bag).length === 0) return true;
+    return this.#tx(() => {
+      const result = debitItems(this.#balances([id]), id, bag, reason);
+      if (!result.ok) return false;
+      this.#applyLedger(result.ledger);
+      return true;
+    });
+  }
+
+  async giveItems(uid: string, items: { [item: string]: number }, reason: string): Promise<void> {
+    const id = checkUuid(uid, '用户');
+    const bag = this.#itemBag(id, items, reason);
+    if (Object.keys(bag).length === 0) return;
+    this.#tx(() => {
+      const result = creditItems(this.#balances([id]), id, bag, reason);
       this.#applyLedger(result.ledger);
     });
   }
