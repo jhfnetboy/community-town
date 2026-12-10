@@ -158,6 +158,13 @@ describe('parseBuildSpec', () => {
     expect(parseBuildSpec(null, map.cols, map.rows)).toBeNull();
     expect(parseBuildSpec([], map.cols, map.rows)).toBeNull();
   });
+
+  it('同一列被两块地声明就整份作废（#23 N2）', () => {
+    const two = { ...ok, lots: { a: { color: 1, cols: [[3, 4, 2]] }, b: { color: 2, cols: [[3, 4, 3]] } } };
+    expect(parseBuildSpec(two, map.cols, map.rows)).toBeNull();
+    const apart = { ...ok, lots: { a: { color: 1, cols: [[3, 4, 2]] }, b: { color: 2, cols: [[5, 4, 3]] } } };
+    expect(parseBuildSpec(apart, map.cols, map.rows)?.lots.b?.cols).toEqual([[5, 4, 3]]);
+  });
 });
 
 describe('takeItems / giveItems', () => {
@@ -187,6 +194,15 @@ describe('takeItems / giveItems', () => {
     expect(giveItems(start, 'ann', {}, 'bad reason')).toEqual({ inventory: start, ledger: [] });
     expect(() => takeItems(start, 'ann', { 'mat:wood': 0 }, reason)).toThrow(CodedError);
     expect(start).toEqual({ ann: { 'mat:wood': 1 } });
+  });
+
+  it('原型上的名字不是物品（#23 N1）', () => {
+    const start: Balances = { ann: {} };
+    for (const name of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) {
+      expect(() => takeItems(start, 'ann', { [name]: 3 }, reason)).toThrow(CodedError);
+      expect(() => giveItems(start, 'ann', { [name]: 3 }, 'unbuild:little-town:plot-1')).toThrow(CodedError);
+    }
+    expect(start).toEqual({ ann: {} });
   });
 
   it('一次加回多种，不改入参', () => {

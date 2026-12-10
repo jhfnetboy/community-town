@@ -74,6 +74,8 @@ export class TownRoom extends DurableObject<Env> {
          rot INTEGER NOT NULL, style INTEGER NOT NULL, seq INTEGER NOT NULL,
          PRIMARY KEY (plot_id, cell))`,
     );
+    // 方块序号只增不减：拆掉最上面一块后不复用它的 seq（#24 F4）
+    ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS build_meta (k TEXT PRIMARY KEY, v INTEGER NOT NULL)`);
     // 心跳直接由运行时应答，不唤醒 DO
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('{"t":"ping"}', '{"t":"pong"}'));
   }
@@ -258,8 +260,10 @@ export class TownRoom extends DurableObject<Env> {
           if (!spec) console.error('build.json invalid', buildPath);
         }
       } catch (e) {
+        // 读取出错（不是文件不存在、也不是内容不合法）就让这次加载失败，下次连接重试；
+        // 否则会把「不能盖房、方块不挡路」缓存到 DO 回收（#24 F7）
         console.error('build.json', buildPath, e);
-        spec = null;
+        throw e;
       }
     }
     this.map = map; this.mapUrl = meta.mapUrl; this.specialty = meta.specialty; this.slug = slug;
@@ -417,6 +421,7 @@ export class TownRoom extends DurableObject<Env> {
   /**
    * 管理员：把一块地恢复成无主（作物一起清掉）。只通过 Worker 里要管理员令牌的接口经 RPC 调用，客户端的 WebSocket 碰不到。
    * 地块正在播种 / 收获时返回 busy，不和玩家的操作抢。
+   * 地上的方块一并删掉，不退建材（和清作物一样，管理员操作）。
    */
   async adminReleasePlot(slug: string, id: string): Promise<{ ok: true; released: boolean; plot: PlotState } | { ok: false; code: 'not_found' | 'busy' }> {
     await this.ensureMap(slug);
@@ -427,11 +432,12 @@ export class TownRoom extends DurableObject<Env> {
     let gone: { cell: number }[] = [];
     let released = false;
     this.ctx.storage.transactionSync(() => {
-      gone = sql.exec<{ cell: number }>('SELECT cell FROM lot_blocks WHERE plot_id = ? ORDER BY seq ASC', id).toArray();
+      gone = sql.exec<{ cell: number }>('SELECT cell FROM lot_blocks WHERE plot_id = ? ORDER BY seq DESC', id).toArray();
       sql.exec('DELETE FROM lot_blocks WHERE plot_id = ?', id);
       released = sql.exec('DELETE FROM plots WHERE id = ?', id).rowsWritten > 0;
     });
     this.overlay = this.build ? blockedCells(this.build, this.allBlocks()) : new Set();
+    // 从上往下拆（seq 降序），客户端按「上面还有就不能拆」检查时不会拒收（#24 F5）
     for (const row of gone) this.broadcastEv({ k: 'bx', plot: id, cell: Number(row.cell) });
     if (released) this.broadcastPlot(id);
     return { ok: true, released, plot: this.plotState(id)! };
@@ -594,9 +600,14 @@ export class TownRoom extends DurableObject<Env> {
     }));
   }
 
+  /** 下一个方块序号：持久计数器，和现存最大 seq 取大者再加一，单调递增、不复用。 */
   private nextSeq(): number {
-    const row = this.ctx.storage.sql.exec<{ m: number }>('SELECT COALESCE(MAX(seq), 0) AS m FROM lot_blocks').toArray()[0];
-    return Number(row?.m ?? 0) + 1;
+    const sql = this.ctx.storage.sql;
+    const max = Number(sql.exec<{ m: number }>('SELECT COALESCE(MAX(seq), 0) AS m FROM lot_blocks').toArray()[0]?.m ?? 0);
+    const last = Number(sql.exec<{ v: number }>("SELECT v FROM build_meta WHERE k = 'seq'").toArray()[0]?.v ?? 0);
+    const seq = Math.max(max, last) + 1;
+    sql.exec("INSERT INTO build_meta (k, v) VALUES ('seq', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v", seq);
+    return seq;
   }
 
   private broadcastEv(ev: Ev) {
@@ -720,6 +731,8 @@ export class TownRoom extends DurableObject<Env> {
           `INSERT INTO lot_blocks (plot_id, cell, kind, color, rot, style, seq) VALUES (?, ?, ?, ?, ?, ?, ?)`,
           block.plot, block.cell, block.kind, block.color, block.rot, block.style, block.seq,
         );
+        // 等退款的这段时间里进来的人，欢迎包里没有这块；补发一次（已有的客户端收到同样的块不会变）（#24 F6）
+        this.broadcastEv({ k: 'bd', block });
       } catch (restoreErr) {
         console.error('unbuild restore failed', this.slug, id, uid, restoreErr);
       }

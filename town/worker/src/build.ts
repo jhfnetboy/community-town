@@ -132,7 +132,9 @@ export function parseBuildSpec(raw: unknown, mapCols: number, mapRows: number): 
   if (!o.lots || typeof o.lots !== 'object' || Array.isArray(o.lots)) return null;
   if (!o.cells || typeof o.cells !== 'object' || Array.isArray(o.cells)) return null;
 
-  const lots: BuildSpec['lots'] = {};
+  const lots: BuildSpec['lots'] = Object.create(null) as BuildSpec['lots'];
+  // 一列只能属于一块地：两块地声明同一列时，各自的支撑和「上面还有」会互相卡住（#23 N2）
+  const seen = new Set<string>();
   for (const [id, lot] of Object.entries(o.lots as Record<string, unknown>)) {
     if (!id) return null;
     if (!lot || typeof lot !== 'object' || Array.isArray(lot)) return null;
@@ -140,7 +142,6 @@ export function parseBuildSpec(raw: unknown, mapCols: number, mapRows: number): 
     if (!intIn(rec.color, 0, 7)) return null;
     if (!Array.isArray(rec.cols)) return null;
     const cols: [number, number, number][] = [];
-    const seen = new Set<string>();
     for (const col of rec.cols) {
       if (!Array.isArray(col) || col.length !== 3) return null;
       const [x, z, h] = col;

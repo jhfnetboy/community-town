@@ -104,6 +104,20 @@ describe('移动校验', () => {
     expect(nearestOpenCell(walled, extra, 2 * 20 + 2)).toBe(3 * 20 + 2);
     expect(nearestOpenCell(map, undefined, 0)).toBe(0);
   });
+
+  it('只穿过方块盖住的格找出口，不穿地图的墙（#24 F1）', () => {
+    // 第 5 列是墙；房子盖住 2..4 列 × 9..11 行；人在 (4,10)。墙外 (6,10) 也是 1 步，但要留在本侧
+    const wall = mkMap(Array.from({ length: 20 }, (_, r) => [5, r] as [number, number]));
+    const house = new Set<number>();
+    for (let r = 9; r <= 11; r++) for (let c = 2; c <= 4; c++) house.add(r * 20 + c);
+    const dest = nearestOpenCell(wall, house, 10 * 20 + 4);
+    expect(dest % 20).toBeLessThan(5);
+    expect(house.has(dest)).toBe(false);
+    expect(wall.blocked[dest]).toBe(0);
+    // 四面都是墙和方块、没有出口时返回 -1（调用方不动这个人）
+    const boxed = mkMap([[0, 1], [1, 0]]);
+    expect(nearestOpenCell(boxed, new Set([0]), 0)).toBe(-1);
+  });
 });
 
 describe('成组', () => {

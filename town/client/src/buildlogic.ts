@@ -139,7 +139,7 @@ export function parseBuildSpec(raw: unknown): BuildSpec | null {
   if (!raw || typeof raw !== 'object') return null;
   const o = raw as { version?: unknown; lots?: unknown; cells?: unknown };
   if (o.version !== 1 || !o.lots || typeof o.lots !== 'object' || !o.cells || typeof o.cells !== 'object') return null;
-  const lots: BuildSpec['lots'] = {};
+  const lots: BuildSpec['lots'] = Object.create(null) as BuildSpec['lots'];
   for (const [id, v] of Object.entries(o.lots as Record<string, unknown>)) {
     if (!v || typeof v !== 'object') return null;
     const lot = v as { color?: unknown; cols?: unknown };
