@@ -125,7 +125,11 @@ export class PlotPanel {
   private body = h('div', { class: 'plot-body' });
   private cur: PlotState | null = null;
 
-  constructor(private myId: () => string, private act: (op: 'claim' | 'plant' | 'harvest', plot: string, item?: string) => void) {}
+  constructor(
+    private myId: () => string,
+    private act: (op: 'claim' | 'plant' | 'harvest', plot: string, item?: string) => void,
+    private build?: { available: (plotId: string) => boolean; open: (p: PlotState) => void },
+  ) {}
 
   open(p: PlotState): void {
     this.close();
@@ -134,6 +138,8 @@ export class PlotPanel {
     void this.render();
   }
   update(p: PlotState): void { if (this.cur?.id === p.id && this.box) { this.cur = p; void this.render(); } }
+  /** 盖房数据到了（build.json 或方块），开着的地块面板补上「盖房」按钮。 */
+  refresh(): void { if (this.cur && this.box) void this.render(); }
   close(): void { this.box?.close(); this.box = null; this.cur = null; }
 
   private async render(): Promise<void> {
@@ -159,7 +165,9 @@ export class PlotPanel {
       add(this.body, h('p', null, t(p.kind === 'lot' ? 'plot.ownedLot' : 'plot.ownedGarden', { owner: p.ownerName ?? t('plot.someone') })));
       if (p.crop) add(this.body, h('p', null, t('plot.growing', { crop: `${CROPS[p.crop]?.emoji ?? ''} ${cropName(p.crop)}` })));
     } else if (p.kind === 'lot') {
-      add(this.body, h('p', null, t('plot.yourLot')));
+      const canBuild = this.build?.available(p.id) ?? false;
+      add(this.body, h('p', null, t(canBuild ? 'plot.yourLot' : 'plot.yourLotSoon')));
+      if (canBuild) add(this.body, h('button', { class: 'btn', onclick: () => { this.close(); this.build?.open(p); } }, t('build.open')));
     } else if (!p.crop) {
       add(this.body, h('p', null, t('plot.yourEmpty')));
       const list = h('div', { class: 'grid' }, t('plot.loadingBag'));
