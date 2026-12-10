@@ -119,6 +119,10 @@ const again = await newGuest(0, { authorization: `Bearer ${first?.token}` });
 check('已有账号从同一 IP 重新登录不受限', again.status === 200 && again.j.user?.id === first?.user?.id, `${again.status}`);
 const other = await call('/api/session', { method: 'POST', headers: { 'cf-connecting-ip': ip + '1' }, body: { name: '别处', skin: 'a' } });
 check('别的 IP 不受影响', other.status === 200, `${other.status}`);
+// 本地 wrangler dev 把 CF-Connecting-IP 设成 127.0.0.1：本地连建 31 个都不应被挡（否则 e2e 跑几轮就失败）
+let localOk = true;
+for (let i = 0; i < 31; i++) localOk &&= (await call('/api/session', { method: 'POST', body: { name: `本地${i}`, skin: 'a' } })).status === 200;
+check('本地（127.0.0.1）新建游客不受限', localOk);
 
 const badN = results.filter((r) => !r.ok);
 console.log(`\n${results.length - badN.length}/${results.length} 通过`);
