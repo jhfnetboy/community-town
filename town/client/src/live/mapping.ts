@@ -19,14 +19,17 @@ export interface LiveData {
 export const LC_SIZE = 48;
 
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+const isPosInt = (v: unknown): v is number => Number.isInteger(v) && (v as number) > 0;
 
 /** 校验 live.json；不合格返回 null（前端就留在 2D） */
 export function parseLive(j: unknown): LiveData | null {
   if (!j || typeof j !== 'object') return null;
   const o = j as Record<string, unknown>;
   if (o.version !== 1 || typeof o.code !== 'string' || !o.code) return null;
-  if (!isNum(o.tile) || !isNum(o.cols) || !isNum(o.rows) || !isNum(o.image) || o.tile <= 0) return null;
-  if (!Array.isArray(o.cells) || o.cells.length !== o.cols * o.rows) return null;
+  const { tile, cols, rows, image } = o;
+  if (!isPosInt(tile) || !isPosInt(cols) || !isPosInt(rows) || !isPosInt(image)) return null;
+  if (cols * tile > image || rows * tile > image) return null;
+  if (!Array.isArray(o.cells) || o.cells.length !== cols * rows) return null;
   const p = o.pose as Record<string, unknown> | undefined;
   if (!p || !isNum(p.yaw) || !isNum(p.pitch) || !isNum(p.zoom) || !Array.isArray(p.target) || p.target.length !== 3 || !p.target.every(isNum)) return null;
   for (const c of o.cells) {
@@ -49,7 +52,7 @@ function nearestFilled(d: LiveData, c: number, r: number, maxR: number): Vec3 | 
     const dist = dc * dc + dr * dr;
     if (dist < bd) { bd = dist; best = v; }
   }
-  return best;
+  return best ? [best[0], best[1], best[2]] : null; // 副本：调用方改了也不会弄坏 live.json 数据
 }
 
 /**

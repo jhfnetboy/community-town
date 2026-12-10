@@ -256,6 +256,7 @@ export function mount(canvas: HTMLCanvasElement, opts: MountOpts): LiveHandle {
       dead = true;
       actors.clear();
       overlay.remove();
+      life.dispose();
       view.dispose();
     },
   };

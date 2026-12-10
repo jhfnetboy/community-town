@@ -9,7 +9,7 @@
     "build:maps": "node scripts/build-maps.mjs",
     "build": "pnpm build:client && pnpm build:maps && pnpm build:city && pnpm build:live",
     "dev": "wrangler dev --config worker/wrangler.jsonc",
-    "deploy": "pnpm build && wrangler deploy --config worker/wrangler.jsonc",
+    "deploy": "DEPLOY=1 pnpm build && wrangler deploy --config worker/wrangler.jsonc",
     "test": "vitest run",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "build:city": "node scripts/copy-city.mjs",

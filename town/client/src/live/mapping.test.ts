@@ -90,4 +90,19 @@ describe('其它', () => {
     expect(parseLive({ ...d, cells: [[1, 2], ...d.cells.slice(1)] })).toBeNull();
     expect(parseLive(null)).toBeNull();
   });
+  it('parseLive 拒绝非正整数的尺寸和超出画面的网格', () => {
+    const d = grid();
+    // 负数相乘也能凑出正确的格子数，以前会放过
+    expect(parseLive({ ...d, cols: -8, rows: -8 })).toBeNull();
+    expect(parseLive({ ...d, cols: 2.5, rows: 25.6 })).toBeNull();
+    expect(parseLive({ ...d, tile: 0 })).toBeNull();
+    expect(parseLive({ ...d, image: 200 })).toBeNull(); // 8 格 × 32px = 256 > 200
+  });
+  it('脚下没有数据时兜底取最近格子：返回副本，改了不会弄坏原始数据', () => {
+    const d = grid((c, r) => (c === 3 && r === 3 ? [9, 9, 9] : null));
+    const p = pxToWorld(d, 1 * 32 + 16, 3 * 32 + 16)!; // 第 1 列周围都没数据，兜底找到 2 格外的第 3 列
+    expect(p).toEqual([9, 9, 9]);
+    p[0] = -1;
+    expect(d.cells[3 * 8 + 3]).toEqual([9, 9, 9]);
+  });
 });

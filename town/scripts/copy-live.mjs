@@ -12,5 +12,10 @@ fs.rmSync(dst, { recursive: true, force: true });
 fs.cpSync(src, dst, { recursive: true });
 const code = fs.readFileSync(path.join(dst, 'townview.js'), 'utf8');
 if (/phc_|posthog/i.test(code)) { fs.rmSync(dst, { recursive: true, force: true }); console.error('townview.js contains analytics code (posthog/phc_): rebuild without it'); process.exit(1); }
-if (!fs.existsSync(path.join(dst, 'SOURCE.txt'))) console.warn('warning: no SOURCE.txt (Little City commit) next to townview.js; rerun build-live.sh');
+if (!fs.existsSync(path.join(dst, 'SOURCE.txt'))) {
+  // 部署（CI，或 DEPLOY=1）时必须能查到渲染器来自 Little City 哪个提交；本地开发只警告
+  const strict = !!process.env.CI || process.env.DEPLOY === '1';
+  console[strict ? 'error' : 'warn'](`${strict ? 'error' : 'warning'}: no SOURCE.txt (Little City commit) next to townview.js; rerun build-live.sh`);
+  if (strict) { fs.rmSync(dst, { recursive: true, force: true }); process.exit(1); }
+}
 console.log(`copied 3D live view → ${dst} (${(code.length / 1024).toFixed(0)} KiB)`);
