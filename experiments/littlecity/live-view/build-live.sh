@@ -17,8 +17,9 @@ printf '{ "extends": "../tsconfig.json", "include": ["townview.ts"] }\n' > "$chk
 # Little City 上游自己就有类型错误（它靠 vite 打包、不跑 tsc），所以只看适配层自己的报错。
 # 要分清「tsc 没跑起来」和「跑了、适配层没有错」：tsc 非 0 退出时输出里必须是正常的 error TS 报错，否则当成工具故障。
 set +e; tscout="$(pnpm exec tsc --noEmit -p "$chk/tsconfig.json" 2>&1)"; tscrc=$?; set -e
-if [ $tscrc -ne 0 ] && ! printf '%s\n' "$tscout" | grep -q 'error TS'; then echo "tsc 没能运行：" >&2; printf '%s\n' "$tscout" | tail -5 >&2; exit 1; fi
-errs="$(printf '%s\n' "$tscout" | grep -E '^\.townview-typecheck/townview\.ts' || true)"   # 没有匹配 = 适配层没有错（tsc 已确认跑过）
+# 用 here-string 而不是管道：grep -q 命中后提前退出，输出超过管道缓冲（约 64KiB）时 printf 会收到 SIGPIPE，pipefail 下被 ! 读成「没有 error TS」
+if [ $tscrc -ne 0 ] && ! grep -q 'error TS' <<<"$tscout"; then echo "tsc 没能运行：" >&2; printf '%s\n' "$tscout" | tail -5 >&2; exit 1; fi
+errs="$(grep -E '^\.townview-typecheck/townview\.ts' <<<"$tscout" || true)"   # 没有匹配 = 适配层没有错（tsc 已确认跑过）
 if [ -n "$errs" ]; then echo "townview.ts 类型检查没过：" >&2; echo "$errs" >&2; exit 1; fi
 echo "townview.ts 类型检查通过"
 pnpm exec vite build --config "$here/vite.config.mjs"
