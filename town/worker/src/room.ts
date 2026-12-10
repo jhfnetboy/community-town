@@ -436,7 +436,9 @@ export class TownRoom extends DurableObject<Env> {
             id, uid, c.info.name,
           );
         } catch (e) {
-          await dir.give(uid, cost.item, cost.qty, `buy-refund:${this.slug}:${id}`).catch(() => {});
+          // 退款也失败时只能记日志（账本里有 buy 那笔扣款，可据此人工补回），不能让它盖掉原来的错误
+          await dir.give(uid, cost.item, cost.qty, `buy-refund:${this.slug}:${id}`)
+            .catch((refundErr) => console.error('buy refund failed', this.slug, id, uid, cost.item, cost.qty, refundErr));
           throw e;
         }
         this.broadcastPlot(id);
