@@ -303,7 +303,8 @@ for (const t of TOWNS) {
   const before = parseTmj(map);
   const plots = t.plots === 'garden' ? gardenPlots() : clearingPlots(before, 6);
   // 编号最大的几块改成建房地，位置和名字不动。
-  for (const p of plots.slice(-t.lotTail)) p.kind = 'lot';
+  // 没写 lotTail 时不改：slice(-undefined) 等于 slice(0)，会把整镇的地都变成建房地。
+  if (t.lotTail > 0) for (const p of plots.slice(-t.lotTail)) p.kind = 'lot';
   // 地块必须整块可走，并且不压在出口上（踩上去会直接出镇）。
   for (const p of plots) {
     for (let j = p.row; j < p.row + p.h; j++) for (let i = p.col; i < p.col + p.w; i++) {

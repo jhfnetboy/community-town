@@ -94,6 +94,14 @@ export function rateStep(row: { windowStart: number; n: number } | null, now: nu
   return { ok: true, windowStart: row.windowStart, n: row.n + 1 };
 }
 
+/**
+ * 账本原因 <前缀>:<镇>:<地>，整理成 REASON_RE 能接受的样子：转小写、别的字符换成 -、截到 41 个字符。
+ * 社区小镇的代号可到 31 个字符、地块 id 来自地图对象名（不校验），原样拼接会超长或含大写，导致扣款或退款被拒。
+ */
+export function ledgerReason(prefix: string, slug: string, plot: string): string {
+  return `${prefix}:${slug}:${plot}`.toLowerCase().replace(/[^a-z0-9_:-]/g, '-').slice(0, 41);
+}
+
 export function checkMove(uid: string, item: string, qty: number, reason: string): void {
   if (typeof uid !== 'string' || !ACTOR_RE.test(uid)) throw new CodedError('bad_request', '用户 id 不合法');
   if (typeof item !== 'string' || !isItem(item)) throw new CodedError('bad_request', '不是已知物品');

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { STARTER_KIT } from '../../shared/items';
 import {
-  CodedError, checkMove, grant, sellToStation,
+  CodedError, checkMove, grant, ledgerReason, sellToStation,
   type Balances, type LedgerEntry,
 } from '../src/market';
 
@@ -87,5 +87,19 @@ describe('新手包', () => {
     const pack = grant({}, uid, STARTER_KIT, 'starter');
     expect(pack.inventory[uid]?.coin).toBe(50);
     expect(pack.ledger.some((row) => row.item === 'coin' && row.delta === 50 && row.reason === 'starter')).toBe(true);
+  });
+});
+
+describe('账本原因', () => {
+  it('内置小镇照原样', () => {
+    expect(ledgerReason('buy', 'little-town', 'plot-24')).toBe('buy:little-town:plot-24');
+  });
+  it('长代号、大写或怪字符的地块 id 也能通过账本校验', () => {
+    const slug = 'a'.repeat(31);
+    for (const [pre, id] of [['buy-refund', 'Plot 7/东'], ['plant-refund', 'x'.repeat(64)], ['harvest', 'Garden-A']] as const) {
+      const r = ledgerReason(pre, slug, id);
+      expect(r.length).toBeLessThanOrEqual(41);
+      expect(() => checkMove(ANN, 'coin', 1, r)).not.toThrow();
+    }
   });
 });
