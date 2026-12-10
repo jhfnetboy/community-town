@@ -471,7 +471,8 @@ export class TownRoom extends DurableObject<Env> {
           sql.exec('UPDATE plots SET crop = ?, planted_at = ?, ready_at = ? WHERE id = ? AND owner = ?', crop, now, now + CROPS[crop]!.growMs, id, uid);
         } catch (e) {
           // 写库失败：把种子还回去
-          await dir.give(uid, `seed:${crop}`, 1, ledgerReason('plant-refund', this.slug, id)).catch(() => {});
+          await dir.give(uid, `seed:${crop}`, 1, ledgerReason('plant-refund', this.slug, id))
+            .catch((refundErr) => console.error('plant refund failed', this.slug, id, uid, crop, refundErr));
           throw e;
         }
         this.broadcastPlot(id);
