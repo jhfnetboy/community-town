@@ -371,7 +371,15 @@ await A.ctx.close(); await B.ctx.close();
   const m1 = (await st(M)).me;
   check('拖动和捏合不会让小人走动', Math.hypot(m1.x - m0.x, m1.y - m0.y) < 1);
   // 点一下地面：走路
-  const sc = await M.page.evaluate(() => { const s = window.__town.state(); return window.__town.toScreen(s.me.x + 96, s.me.y + 64); });
+  // 挑一个没被面板挡住的点：线上可能有真人站在出生点，成组后「附近的人」面板会盖住画面右下
+  const sc = await M.page.evaluate(() => {
+    const s = window.__town.state();
+    for (const [dx, dy] of [[96, 64], [-96, 64], [96, -64], [-96, -64], [64, 96], [-64, 96], [128, 0], [-128, 0]]) {
+      const p = window.__town.toScreen(s.me.x + dx, s.me.y + dy);
+      if (document.elementFromPoint(p.x, p.y)?.classList.contains('live-canvas')) return p;
+    }
+    return window.__town.toScreen(s.me.x + 96, s.me.y + 64);
+  });
   await touch('touchStart', [[sc.x, sc.y]]); await sleep(60); await touch('touchEnd', []);
   await sleep(2500);
   const m2 = (await st(M)).me;
