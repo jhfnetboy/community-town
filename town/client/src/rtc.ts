@@ -2,6 +2,7 @@
 // 默认不开摄像头/麦克风；用户点按钮才 getUserMedia。使用 perfect negotiation 处理同时协商；
 // id 字典序较小的一方在建立连接时先发 offer（挂 recvonly 收发器触发协商）。
 import { h, clear, add, del } from './dom';
+import { t } from './i18n';
 
 const ICE: RTCConfiguration = { iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }] };
 
@@ -85,8 +86,8 @@ class Peer {
 export class NearbyPanel {
   readonly el: HTMLElement;
   private list = h('div', { class: 'tiles' });
-  private micBtn = h('button', { class: 'btn small', onclick: () => void this.toggle('audio') }, '开麦');
-  private camBtn = h('button', { class: 'btn small', onclick: () => void this.toggle('video') }, '开摄像头');
+  private micBtn = h('button', { class: 'btn small', onclick: () => void this.toggle('audio') }, t('rtc.micOn'));
+  private camBtn = h('button', { class: 'btn small', onclick: () => void this.toggle('video') }, t('rtc.camOn'));
   private selfTile: HTMLElement | null = null;
   private peers = new Map<string, Peer>();
   private members: Member[] = [];
@@ -95,7 +96,7 @@ export class NearbyPanel {
 
   constructor(private selfId: () => string, private send: (to: string, d: unknown) => void, private onError: (msg: string) => void) {
     this.el = h('div', { class: 'nearby hide' },
-      h('div', { class: 'nearby-head' }, h('b', null, '附近的人')),
+      h('div', { class: 'nearby-head' }, h('b', null, t('rtc.title'))),
       this.names, this.list,
       h('div', { class: 'row' }, this.micBtn, this.camBtn));
   }
@@ -145,7 +146,7 @@ export class NearbyPanel {
       if (kind === 'video') this.showSelf();
       this.refreshButtons();
     } catch (e) {
-      this.onError(`无法打开${kind === 'audio' ? '麦克风' : '摄像头'}：${e instanceof Error ? e.message : String(e)}`);
+      this.onError(t(kind === 'audio' ? 'rtc.errMic' : 'rtc.errCam', { msg: e instanceof Error ? e.message : String(e) }));
     }
   }
 
@@ -161,13 +162,13 @@ export class NearbyPanel {
   private showSelf(): void {
     const v = h('video', { autoplay: true, muted: true, playsInline: true });
     v.srcObject = new MediaStream(this.local.video ? [this.local.video] : []);
-    this.selfTile = h('div', { class: 'tile' }, v, h('span', { class: 'tile-name' }, '我'));
+    this.selfTile = h('div', { class: 'tile' }, v, h('span', { class: 'tile-name' }, t('common.me')));
     this.list.insertBefore(this.selfTile, this.list.firstChild);
   }
 
   private refreshButtons(): void {
-    this.micBtn.textContent = this.local.audio ? '关麦' : '开麦';
-    this.camBtn.textContent = this.local.video ? '关摄像头' : '开摄像头';
+    this.micBtn.textContent = t(this.local.audio ? 'rtc.micOff' : 'rtc.micOn');
+    this.camBtn.textContent = t(this.local.video ? 'rtc.camOff' : 'rtc.camOn');
   }
 
   /** 离组 / 换镇 / 断线：关连接、关视频，并释放本地设备 */

@@ -1,4 +1,5 @@
 // 加载 3D 视图所需的东西：live.json、townview.js，以及「这台设备能不能跑 WebGL」的检查。
+import { t } from '../i18n';
 import { parseLive, type LiveData } from './mapping';
 import type { TownViewModule } from './types';
 
@@ -26,9 +27,9 @@ export function loadLiveData(url: string): Promise<LiveData> {
   let p = liveCache.get(url);
   if (!p) {
     p = fetch(url).then(async (r) => {
-      if (!r.ok) throw new Error(`live.json ${r.status}`);
+      if (!r.ok) throw new Error(t('game.liveHttp', { status: r.status }));
       const d = parseLive(await r.json());
-      if (!d) throw new Error('live.json 格式不对');
+      if (!d) throw new Error(t('game.badLive'));
       return d;
     });
     liveCache.set(url, p);

@@ -82,8 +82,6 @@ describe('词典', () => {
 // ── 防漏翻：源码里不得出现注释之外的中日韩字符串 ──
 /** 例外白名单：「文件:字符串」→ 原因。目前没有。 */
 const ALLOW: Record<string, string> = {};
-/** 还没改完的文件（游戏面板、场景、音视频），在下一个 PR 里改成 t() 并把这个名单清空。 */
-const PENDING = new Set(['rtc.ts', 'scene.ts', 'live/loader.ts']);
 const CJK = /[㐀-鿿　-〿＀-￯가-힯]/;
 
 /** 极简扫描：跳过注释，收集含 CJK 的字符串字面量（'…' "…" `…`） */
@@ -117,7 +115,6 @@ describe('源码里没有漏翻的中文字符串', () => {
     expect(Object.keys(files).length).toBeGreaterThan(10);
     const bad: string[] = [];
     for (const [f, src] of Object.entries(files)) {
-      if (PENDING.has(f.slice(2))) continue;
       for (const s of cjkStrings(src)) if (!ALLOW[`${f.slice(2)}:${s}`]) bad.push(`${f}: ${s}`);
     }
     expect(bad).toEqual([]);
