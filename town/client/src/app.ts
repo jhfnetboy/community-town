@@ -112,6 +112,8 @@ export class GameApp implements SceneHost {
   focusChat(): void { this.chat.focus(); }
   exit(t: ExitTarget): void { this.switchTown(t); }
   openPlot(p: PlotState): void { this.plotPanel.open(p); }
+  /** 方块变了。盖房面板在下一个 PR 接上；这里先不做事。 */
+  blocksChanged(): void {}
   hintAt(x: number, y: number): void {
     // 贴着屏幕边时收进来：上面留出顶栏（提示框底边至少在 96px），左右各留半个提示宽
     const half = this.hint.offsetWidth / 2 + 8;
@@ -217,7 +219,7 @@ export class GameApp implements SceneHost {
       this.top.setOnline(m.online);
       this.nearby.closeAll();
       this.inGroup = false;
-      void this.scene?.loadTown({ slug: m.slug, mapUrl: m.mapUrl, you: m.you, spawn: m.spawn, plots: m.plots });
+      void this.scene?.loadTown({ slug: m.slug, mapUrl: m.mapUrl, you: m.you, spawn: m.spawn, plots: m.plots, blocks: m.blocks });
       return;
     }
     if (m.t === 'b') this.handleEvents(m.e);

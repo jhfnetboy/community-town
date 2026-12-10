@@ -14,6 +14,8 @@ import { decodeTown } from '@/world/save';
 import { terrainOf } from '@/terrain/terrain';
 import { islandOf } from '@/terrain/land';
 import { columnIndex, CELL_H, SEA_Y, SIZE_X, SIZE_Z } from '@/core/grid';
+import type { Edit } from '@/core/world';
+import { applyEdits as applyTownEdits } from '@/world/world';
 
 export type Vec3 = [number, number, number];
 export interface Pose { yaw: number; pitch: number; zoom: number; target: Vec3 }
@@ -60,6 +62,11 @@ export interface LiveHandle {
   setDecorator(fn: Decorator | null): void;
   /** 推进 dt 秒并画一帧 */
   tick(dt: number): void;
+  /**
+   * 在已经解码的世界上放/拆方块。canApply 不通过的跳过，不重新 decodeTown。
+   * 返回实际应用的条数。没有一条通过时不重算形状。
+   */
+  applyEdits(edits: readonly Edit[]): number;
   readonly started: boolean;
   stats(): { frames: number; actors: number };
   destroy(): void;
@@ -87,7 +94,7 @@ const hue = (name: string): number => { let x = 0; for (let i = 0; i < name.leng
 export function mount(canvas: HTMLCanvasElement, opts: MountOpts): LiveHandle {
   const r = decodeTown(opts.code);
   if (!r.ok) throw new Error(r.reason);
-  const world = r.world;
+  let world = r.world;
   const terrain = islandOf(world, terrainOf(world));
 
   // 画人物和头顶字的叠加层：同一个父元素里，盖在 3D canvas 上面，不接收鼠标
@@ -249,6 +256,17 @@ export function mount(canvas: HTMLCanvasElement, opts: MountOpts): LiveHandle {
       deco?.(octx, w2s, now);
       drawActors();
       frames++;
+    },
+    applyEdits(edits) {
+      if (dead || edits.length === 0) return 0;
+      const applied = applyTownEdits(world, terrain, edits);
+      if (applied.applied === 0) return 0;
+      world = applied.world;
+      const shape = resolveShape(world, terrain);
+      const dressing = resolveDressing(shape);
+      view.setTown(shape, dressing, { spread: false });
+      life.sync({ shape, dressing });
+      return applied.applied;
     },
     get started() { return view.started?.() !== false; },
     stats: () => ({ frames, actors: actors.size }),

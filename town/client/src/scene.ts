@@ -5,10 +5,12 @@ import {
   FOOT_DY, MOVE_SEND_MS, SPEED_PX_S,
   type ClientMsg, type Dir, type Ev, type PlayerInfo, type PlotState, type Viewport,
 } from '../../shared/protocol';
+import type { BuildBlock, BuildSpec } from '../../shared/build';
 import { cellAt, cellCenter, flatLayers, isBlocked, parseTmj, type ParsedMap, type Tmj, type TmjLayer } from '../../shared/tmj';
 import { CROPS, stageOf } from '../../shared/items';
 import { resolveExit, type ExitTarget } from '../../shared/exits';
 import { findPath } from './path';
+import { blockedByBuild, buildSpecUrl, eraseFrom, mergeBlocked, parseBuildSpec, placeEdit, placeInto, syncTable, type LiveEdit } from './buildlogic';
 import { skinHex, skinUrl } from './skins';
 import type { LiveLayer } from './live/layer';
 import { PlotOverlay } from './live/plots';
@@ -30,9 +32,11 @@ export interface SceneHost {
   ready(): void;
   /** 地图加载后告诉宿主：这个小镇有没有 3D 视图（tmj 的 liveView 属性，没有传 null） */
   liveAvailable(url: string | null): void;
+  /** 方块表或 build.json 变了：刷新盖房面板和地块上的房子图标已经在场景里做完 */
+  blocksChanged(): void;
 }
 
-export interface TownInit { slug: string; mapUrl: string; you: PlayerInfo; spawn: { x: number; y: number; d: Dir }; plots: PlotState[] }
+export interface TownInit { slug: string; mapUrl: string; you: PlayerInfo; spawn: { x: number; y: number; d: Dir }; plots: PlotState[]; blocks?: BuildBlock[] }
 
 const DEPTH_ABOVE = 20000, DEPTH_CHAR = 10000, DEPTH_PLOT = 5000;
 const WALK_SPEED = SPEED_PX_S * 0.9;
@@ -119,6 +123,7 @@ class PlotView {
   crop: Phaser.GameObjects.Text | null = null;
   glow: Phaser.GameObjects.Graphics | null = null;
   tween: Phaser.Tweens.Tween | null = null;
+  house: Phaser.GameObjects.Text | null = null;
   stage = -2;
 
   constructor(private scene: Phaser.Scene, public state: PlotState, private isMine: (p: PlotState) => boolean) {
@@ -140,8 +145,17 @@ class PlotView {
     this.g.fillStyle(col, 0.1).fillRoundedRect(s.x, s.y, s.w, s.h, 6);
     this.g.lineStyle(2, col, 0.55).strokeRoundedRect(s.x, s.y, s.w, s.h, 6);
     this.name.setText(plotLabel(s, mine));
+    this.house?.setPosition(s.x + s.w / 2, s.y + s.h / 2);
     this.stage = -2;
     this.refreshStage();
+  }
+
+  /** 这块地上有玩家方块时画一个房子。2D 底图不会重烤，新房子只在这里露出来。 */
+  setHouse(on: boolean): void {
+    if (!on) { this.house?.destroy(); this.house = null; return; }
+    const s = this.state;
+    if (!this.house) this.house = this.scene.add.text(s.x + s.w / 2, s.y + s.h / 2, '\u{1F3E0}', { fontSize: '28px' }).setOrigin(0.5).setDepth(DEPTH_PLOT + 2).setResolution(2);
+    else this.house.setPosition(s.x + s.w / 2, s.y + s.h / 2);
   }
 
   refreshStage(): void {
@@ -167,7 +181,7 @@ class PlotView {
     return px >= s.x - margin && px < s.x + s.w + margin && py >= s.y - margin && py < s.y + s.h + margin;
   }
 
-  destroy(): void { this.tween?.stop(); this.g.destroy(); this.name.destroy(); this.crop?.destroy(); this.glow?.destroy(); }
+  destroy(): void { this.tween?.stop(); this.g.destroy(); this.name.destroy(); this.crop?.destroy(); this.house?.destroy(); this.glow?.destroy(); }
 }
 
 // ───────────── 世界 ─────────────
@@ -177,6 +191,8 @@ interface World {
   layers: Phaser.Tilemaps.TilemapLayer[]; anims: AnimGroup[];
   me: Avatar; youId: string; others: Map<string, Avatar>; plots: Map<string, PlotView>;
   graceUntil: number; frozen: boolean;
+  /** 烘焙底图的 blocked，盖房叠加每次从这里重算 */
+  baseBlocked: Uint8Array;
 }
 
 export class TownScene extends Phaser.Scene {
@@ -204,6 +220,10 @@ export class TownScene extends Phaser.Scene {
   private pings: { pos: [number, number, number]; t0: number }[] = [];
   /** 自己最近一次移动的 2D 方向（单位向量），3D 下用来选行走图的朝向 */
   private meFace: [number, number] | null = null;
+  /** 玩家方块。3D 还没挂上时编辑先留在 editQueue，挂上后整表重放。 */
+  private buildBlocks = new Map<number, BuildBlock>();
+  private editQueue: LiveEdit[] = [];
+  private buildSpec: BuildSpec | null = null;
 
   constructor() {
     super('town');
@@ -307,6 +327,9 @@ export class TownScene extends Phaser.Scene {
     this.pendingEvs = [];
     this.path = [];
     this.hintPlot = null;
+    this.buildBlocks = new Map();
+    this.editQueue = [];
+    this.buildSpec = null;
     this.live?.handle.clearActors();
     this.liveIds.clear();
     this.pings = [];
@@ -384,9 +407,12 @@ export class TownScene extends Phaser.Scene {
     const world: World = {
       slug: init.slug, mapUrl: init.mapUrl, parsed, map, tmjKey, layers, anims: [...groups.values()],
       me, youId: init.you.id, others: new Map(), plots, graceUntil: this.time.now + 1000, frozen: false,
+      baseBlocked: parsed.blocked.slice(),
     };
     this.world = world;
     for (const p of init.plots) plots.set(p.id, new PlotView(this, p, (s) => s.owner === world.youId));
+    this.commitBlocks(syncTable(this.buildBlocks, init.blocks ?? []));
+    void this.loadBuildSpec(init.mapUrl, gen);
     const cam = this.cameras.main;
     cam.setBounds(0, 0, parsed.cols * parsed.tile, parsed.rows * parsed.tile);
     cam.setZoom(this.zoomLevel);
@@ -424,6 +450,8 @@ export class TownScene extends Phaser.Scene {
     this.path = [];
     w.frozen = false;
     w.graceUntil = this.time.now + 1000;
+    this.commitBlocks(syncTable(this.buildBlocks, init.blocks ?? []));
+    void this.loadBuildSpec(init.mapUrl, this.loadGen);
     this.sendState(true);
   }
 
@@ -448,9 +476,12 @@ export class TownScene extends Phaser.Scene {
         case 'p': {
           const v = w.plots.get(e.plot.id);
           if (v) v.update(e.plot); else w.plots.set(e.plot.id, new PlotView(this, e.plot, (s) => s.owner === w.youId));
+          this.refreshHouses();
           this.lastHintAt = 0;
           break;
         }
+        case 'bd': this.commitBlocks(placeInto(this.buildBlocks, e.block)); break;
+        case 'bx': this.commitBlocks(eraseFrom(this.buildBlocks, e.cell)); break;
         default: break; // g / c / s / n 由 app 处理
       }
     }
@@ -546,7 +577,62 @@ export class TownScene extends Phaser.Scene {
     // 3D 时不再渲染 Phaser 的画面（省 GPU）；回到 2D 时恢复
     this.cameras.main.visible = !l;
     if (l) l.handle.setDecorator((ctx, w2s, now) => this.drawLive(ctx, w2s, now));
+    // 新画布是烘焙小镇。整张方块表重放一次，丢掉还没播的增量（结果一样，也不会对空世界先拆）。
+    if (l) {
+      this.editQueue = [...this.buildBlocks.values()].sort((a, b) => a.seq - b.seq).map(placeEdit);
+      this.flushEdits();
+    }
     this.vpDirtyAt = this.time.now;
+  }
+
+  /** 本镇拉到了 build.json 才能盖。某一块地没有列时，面板里再说明。 */
+  lotBuildable(_plotId: string): boolean { return this.buildSpec !== null; }
+  lotCols(plotId: string): [number, number, number][] | null { return this.buildSpec?.lots[plotId]?.cols ?? null; }
+  blocksOf(plotId: string): BuildBlock[] {
+    return [...this.buildBlocks.values()].filter((b) => b.plot === plotId).sort((a, c) => a.seq - c.seq);
+  }
+
+  private commitBlocks(next: { table: Map<number, BuildBlock>; edits: LiveEdit[] }): void {
+    this.buildBlocks = next.table;
+    this.editQueue.push(...next.edits);
+    this.applyBlocked();
+    this.refreshHouses();
+    this.flushEdits();
+    this.host.blocksChanged();
+  }
+
+  private flushEdits(): void {
+    const h = this.live?.handle;
+    if (!h || this.editQueue.length === 0) return;
+    h.applyEdits(this.editQueue);
+    this.editQueue = [];
+  }
+
+  private applyBlocked(): void {
+    const w = this.world;
+    if (!w) return;
+    const extra = this.buildSpec ? blockedByBuild(this.buildSpec, this.buildBlocks.values()) : [];
+    w.parsed.blocked = mergeBlocked(w.baseBlocked, extra);
+  }
+
+  private refreshHouses(): void {
+    const w = this.world;
+    if (!w) return;
+    const built = new Set<string>();
+    for (const b of this.buildBlocks.values()) built.add(b.plot);
+    for (const [id, v] of w.plots) v.setHouse(built.has(id));
+  }
+
+  private async loadBuildSpec(mapUrl: string, gen: number): Promise<void> {
+    let spec: BuildSpec | null = null;
+    try {
+      const r = await fetch(buildSpecUrl(mapUrl, location.href));
+      if (r.ok) spec = parseBuildSpec(await r.json());
+    } catch { spec = null; }
+    if (gen !== this.loadGen || this.world?.mapUrl !== mapUrl) return;
+    this.buildSpec = spec;
+    this.applyBlocked();
+    this.host.blocksChanged();
   }
 
   /** 3D 画布上的点击：屏幕点 → 地面 → 最近的 2D 格子，然后走原来的点地面逻辑（地块面板、寻路） */
