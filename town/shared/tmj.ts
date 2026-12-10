@@ -5,7 +5,7 @@
 //   层属性 exitUrl                  → 出口，层上有图块的格子踩上去就跳转
 //   层属性或 area 对象属性 silent=true → 静音区（不成组）
 //   名为 floorLayer 的对象层        → 角色画在它和它之前的层之上
-//   名为 plots 的对象层             → 地块（矩形对象，name 为地块 id，可选属性 kind=garden|shop）
+//   名为 plots 的对象层             → 地块（矩形对象，name 为地块 id，可选属性 kind=garden|lot|shop）
 
 export interface TmjProperty { name: string; type?: string; value: unknown }
 export interface TmjObject { id: number; name?: string; class?: string; type?: string; x: number; y: number; width?: number; height?: number; properties?: TmjProperty[] }
@@ -28,7 +28,7 @@ export interface ParsedMap {
   exits: Map<number, string>;
   /** 静音格 */
   silent: Uint8Array;
-  plots: { id: string; kind: 'garden' | 'shop'; rect: Rect }[];
+  plots: { id: string; kind: 'garden' | 'lot' | 'shop'; rect: Rect }[];
   /** 地图属性 */
   props: Record<string, unknown>;
 }
@@ -83,7 +83,7 @@ export function parseTmj(map: Tmj): ParsedMap {
       for (const o of l.objects ?? []) {
         const op = propsOf(o.properties);
         const rect = { x: Math.round(o.x), y: Math.round(o.y), w: Math.round(o.width ?? 0), h: Math.round(o.height ?? 0) };
-        if (l.name === 'plots' && o.name && rect.w > 0 && rect.h > 0) plots.push({ id: o.name, kind: op.kind === 'shop' ? 'shop' : 'garden', rect });
+        if (l.name === 'plots' && o.name && rect.w > 0 && rect.h > 0) plots.push({ id: o.name, kind: op.kind === 'shop' ? 'shop' : op.kind === 'lot' ? 'lot' : 'garden', rect });
         if ((o.class === 'area' || o.type === 'area') && op.silent === true) {
           for (let r = Math.floor(rect.y / tile); r < Math.ceil((rect.y + rect.h) / tile); r++)
             for (let c = Math.floor(rect.x / tile); c < Math.ceil((rect.x + rect.w) / tile); c++)

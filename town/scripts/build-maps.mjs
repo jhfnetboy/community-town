@@ -43,6 +43,7 @@ const TOWNS = [
     specialty: 'tulip',
     src: path.join(root, 'experiments/littlecity/dist/little-town.tmj'),
     plots: 'garden',
+    lotTail: 8, // 24 块里编号最大的 8 块是建房地
     exits: { 'door-1': '/t/pixel-island#entry-1' },
   },
   {
@@ -51,6 +52,7 @@ const TOWNS = [
     specialty: 'carrot',
     src: path.join(root, 'maps/dist/island-demo.tmj'),
     plots: 'clearing',
+    lotTail: 2, // 6 块里编号最大的 2 块是建房地
     // 南码头回小城镇，东码头去纸艺岛。door-3 / door-4 原来是空地址，不当作门。
     exits: {
       'door-1': '/t/little-town#entry-1',
@@ -63,6 +65,7 @@ const TOWNS = [
     specialty: 'sunflower',
     src: path.join(root, 'experiments/papercraft/island-bake/dist/paper-island.tmj'),
     plots: 'clearing',
+    lotTail: 2,
     exits: { 'to-island-demo': '/t/pixel-island#entry-2' },
   },
 ];
@@ -299,6 +302,8 @@ for (const t of TOWNS) {
   rewriteExits(map, dest, t.exits, t.exitCells);
   const before = parseTmj(map);
   const plots = t.plots === 'garden' ? gardenPlots() : clearingPlots(before, 6);
+  // 编号最大的几块改成建房地，位置和名字不动。
+  for (const p of plots.slice(-t.lotTail)) p.kind = 'lot';
   // 地块必须整块可走，并且不压在出口上（踩上去会直接出镇）。
   for (const p of plots) {
     for (let j = p.row; j < p.row + p.h; j++) for (let i = p.col; i < p.col + p.w; i++) {

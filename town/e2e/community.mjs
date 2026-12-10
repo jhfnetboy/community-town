@@ -80,8 +80,20 @@ if (mine) {
   check('释放不存在的地块：404', (await rel(ADMIN, slugs[0], 'no-such-plot')).status === 404);
   check('释放不存在的小镇里的地：404', (await rel(ADMIN, 'zz' + tag, pid)).status === 404);
   check('地块编号不合法：400', (await rel(ADMIN, slugs[0], 'a%20b')).status === 400);
-  ws.send(JSON.stringify({ t: 'plot', op: 'claim', plot: pid }));
-  check('释放后能重新认领', !!(await waitEv((e) => e.k === 'p' && e.plot.id === pid && e.plot.owner === uid && events.indexOf(e) > events.findIndex((x) => x.k === 'p' && x.plot.id === pid && x.plot.owner === null))));
+  // 同一人买地花了 30，剩下 20，不够再买。换一个仍有 50 金币的新用户。
+  const s2 = await call('/api/session', { method: 'POST', body: { name: '访客乙', skin: 'd' } });
+  const uid2 = s2.j.user?.id;
+  const ws2 = new WebSocket(`${BASE.replace(/^http/, 'ws')}/ws/${slugs[0]}?token=${encodeURIComponent(s2.j.token)}`);
+  const joined = await new Promise((res) => {
+    ws2.onmessage = (m) => { const o = JSON.parse(m.data); if (o.t === 'welcome' || o.t === 'err') res(o); };
+    ws2.onerror = () => res(null); setTimeout(() => res(null), 15000);
+  });
+  if (joined?.t === 'welcome') {
+    ws2.send(JSON.stringify({ t: 'mv', x: joined.spawn.x, y: joined.spawn.y, d: 0, m: 0, vp: [0, 0, 2000, 2000] }));
+    ws2.send(JSON.stringify({ t: 'plot', op: 'claim', plot: pid }));
+  }
+  check('释放后能重新认领', !!(await waitEv((e) => e.k === 'p' && e.plot.id === pid && e.plot.owner === uid2 && events.indexOf(e) > events.findIndex((x) => x.k === 'p' && x.plot.id === pid && x.plot.owner === null))));
+  ws2.close();
 }
 ws.close();
 
