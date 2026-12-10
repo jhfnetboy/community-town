@@ -48,7 +48,9 @@ check('缩小按钮', z2 < z1, `${z1} → ${z2}`);
 const zs0 = (await st(D.page)).zoom;
 await D.page.getByRole('button', { name: '放大' }).click(); await sleep(150);
 const zs1 = (await st(D.page)).zoom;
-for (let i = 0; i < 2; i++) { await D.page.keyboard.press('Space'); await sleep(150); }
+const nearPlotD = await D.page.evaluate(() => { const e = document.querySelector('.hint'); return !!e && !e.classList.contains('hide'); });
+if (!nearPlotD) for (let i = 0; i < 2; i++) { await D.page.keyboard.press('Space'); await sleep(150); } // 站在地块旁时空格会认领真实的地，不按
+else check('（站在地块旁）缩放按钮没有留着焦点', await D.page.evaluate(() => !document.activeElement?.classList.contains('zbtn')));
 const zs2 = (await st(D.page)).zoom;
 check('点放大后按空格不会再缩放', zs1 > zs0 && zs2 === zs1, `${zs0} → ${zs1} → 空格两次后 ${zs2}`);
 for (let i = 0; i < 20; i++) await D.page.getByRole('button', { name: '缩小' }).click();

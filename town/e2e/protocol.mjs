@@ -6,6 +6,10 @@ const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i > 0 ?
 const BASE = arg('base', 'http://127.0.0.1:8787');
 const WS = BASE.replace(/^http/, 'ws');
 const HARVEST = process.argv.includes('--harvest');
+// 认领菜地、播种、挂单会改动真实数据：只对本地跑；对线上默认只读，确实要写加 --allow-writes
+const LOCAL = /^https?:\/\/(127\.0\.0\.1|localhost)(:|\/|$)/.test(BASE);
+const WRITES = LOCAL || process.argv.includes('--allow-writes');
+if (!WRITES) console.log('（线上只读：跳过菜地和集市，不占真实小镇的地）');
 const results = [];
 const check = (name, ok, info = '') => { results.push({ name, ok }); console.log(`${ok ? '✅' : '❌'} ${name}${info ? '  ' + info : ''}`); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -77,6 +81,7 @@ A.mv(A.pos.x + 2000, A.pos.y);
 check('瞬移被服务端纠正', !!(await A.waitFor((e) => e.k === 'x')));
 const corr = A.events.filter((e) => e.k === 'x').at(-1); if (corr) A.pos = { x: corr.x, y: corr.y, d: 0 };
 
+if (WRITES) {
 // 菜地：走到最近的空地块，认领、播种
 const map = await loadMap('little-town');
 const plots = wa.plots.filter((p) => p.kind === 'garden' && !p.owner).sort((p, q) => Math.hypot(p.x - A.pos.x, p.y - A.pos.y) - Math.hypot(q.x - A.pos.x, q.y - A.pos.y));
@@ -111,6 +116,8 @@ const take = await api(`/api/market/offers/${offerId}/take`, { method: 'POST', t
 check('乙接单', take.status < 300, JSON.stringify(take.j).slice(0, 160));
 const ia = (await api('/api/me', { token: A.token })).j.inventory ?? {}, ib = (await api('/api/me', { token: B.token })).j.inventory ?? {};
 check('成交后背包正确', ia['seed:carrot'] === 2 && ib['seed:carrot'] === 4 && ib['seed:tulip'] === 2, `甲 ${JSON.stringify(ia)} 乙 ${JSON.stringify(ib)}`);
+
+}
 
 // 入口：乙去像素岛的 entry-1
 B.ws.close();

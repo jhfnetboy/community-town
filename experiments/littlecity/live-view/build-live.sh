@@ -9,6 +9,18 @@ LC="${LC:-$here/../../../../littlecity.io}"   # 默认：和本仓库同级的 l
 export LC
 [ -d "$LC/node_modules/three" ] || { echo "Little City 克隆不在 $LC 或没装依赖（pnpm install）" >&2; exit 1; }
 cd "$LC"
+# 先做类型检查：把适配层临时放进克隆里的一个临时目录（用克隆的 tsconfig 和依赖），查完就删。
+# vite 打包只去掉类型、不检查，Little City 的接口变了要在这里报出来。
+chk="$LC/.townview-typecheck"; rm -rf "$chk"; mkdir -p "$chk"; trap 'rm -rf "$chk"' EXIT
+cp "$here/townview.ts" "$chk/townview.ts"
+printf '{ "extends": "../tsconfig.json", "include": ["townview.ts"] }\n' > "$chk/tsconfig.json"
+# Little City 上游自己就有类型错误（它靠 vite 打包、不跑 tsc），所以只看适配层自己的报错。
+# 要分清「tsc 没跑起来」和「跑了、适配层没有错」：tsc 非 0 退出时输出里必须是正常的 error TS 报错，否则当成工具故障。
+set +e; tscout="$(pnpm exec tsc --noEmit -p "$chk/tsconfig.json" 2>&1)"; tscrc=$?; set -e
+if [ $tscrc -ne 0 ] && ! printf '%s\n' "$tscout" | grep -q 'error TS'; then echo "tsc 没能运行：" >&2; printf '%s\n' "$tscout" | tail -5 >&2; exit 1; fi
+errs="$(printf '%s\n' "$tscout" | grep -E '^\.townview-typecheck/townview\.ts' || true)"   # 没有匹配 = 适配层没有错（tsc 已确认跑过）
+if [ -n "$errs" ]; then echo "townview.ts 类型检查没过：" >&2; echo "$errs" >&2; exit 1; fi
+echo "townview.ts 类型检查通过"
 pnpm exec vite build --config "$here/vite.config.mjs"
 out="${OUT:-$here/../../../web/live}"
 f="$out/townview.js"

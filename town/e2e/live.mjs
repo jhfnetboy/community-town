@@ -30,6 +30,12 @@ async function open(br, name, skin, { mode = null, viewport = { width: 1200, hei
   const s = await session(name, skin);
   const ctx = await br.newContext({ viewport, permissions: [], ...ctxOpts });
   await ctx.addInitScript(([v, m]) => { localStorage.setItem('ct.session', v); if (m) localStorage.setItem('ct.view', m); }, [JSON.stringify({ token: s.token, user: s.user }), mode]);
+  // 从页面一打开就记下所有弹出的提示：线上地图加载慢，提示（3.5 秒后消失）可能在测试去看之前就没了
+  await ctx.addInitScript(() => {
+    window.__toasts = [];
+    new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) if (n.nodeType === 1 && n.classList.contains('toast')) window.__toasts.push(n.textContent); })
+      .observe(document, { childList: true, subtree: true });
+  });
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -110,7 +116,10 @@ await A.page.screenshot({ path: path.join(shots, '03-rotated-90.png') });
 const yaw2 = (await st(A)).live.yaw;
 check('再转一次共 90 度', Math.abs(Math.abs(yaw2 - yaw0) - 90) < 2, `${round(yaw2)}`);
 // 点过旋转按钮后按空格，不能再转一次（按钮不能留着焦点）
-for (let i = 0; i < 2; i++) { await A.page.keyboard.press('Space'); await sleep(450); }
+// 站在地块旁时空格会认领真实的地：这种情况下不按空格，只检查按钮没有留着焦点
+const nearPlotA = await A.page.evaluate(() => { const e = document.querySelector('.hint'); return !!e && !e.classList.contains('hide'); });
+if (!nearPlotA) for (let i = 0; i < 2; i++) { await A.page.keyboard.press('Space'); await sleep(450); }
+else check('（站在地块旁）旋转按钮没有留着焦点', await A.page.evaluate(() => !document.activeElement?.classList.contains('zbtn')));
 await sleep(600);
 const yawSp = (await st(A)).live.yaw;
 check('点旋转按钮后按空格不会再旋转', Math.abs(yawSp - yaw2) < 1, `${round(yaw2)} → 空格两次后 ${round(yawSp)}`);
@@ -311,7 +320,7 @@ await A.ctx.close(); await B.ctx.close();
   const D = await open(noGl, '丁', 'd');
   await sleep(3000);
   const s = await st(D);
-  const toast = await D.page.evaluate(() => [...document.querySelectorAll('.toast')].map((t) => t.textContent).join('|'));
+  const toast = await D.page.evaluate(() => window.__toasts.join('|'));
   check('没有 WebGL：退回 2D 且提示', s.mode === '2d' && /3D|WebGL/.test(toast), `mode=${s.mode} toast=${toast}`);
   await D.page.screenshot({ path: path.join(shots, '09-no-webgl.png') });
   const d0 = (await st(D)).me;
@@ -327,7 +336,7 @@ await A.ctx.close(); await B.ctx.close();
   const cdp = await S.ctx.newCDPSession(S.page);
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: 150 });
   const fell = await waitMode(S, '2d', 90000);
-  const toast = await S.page.evaluate(() => [...document.querySelectorAll('.toast')].map((t) => t.textContent).join('|'));
+  const toast = await S.page.evaluate(() => window.__toasts.join('|'));
   check('帧率持续很低：自动退回 2D 并提示', fell && /太卡/.test(toast), toast);
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
   await sleep(1500);
