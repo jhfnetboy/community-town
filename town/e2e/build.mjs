@@ -158,6 +158,13 @@ const w2 = await A2.connect('little-town');
 const mine = w2.blocks.filter((b) => b.plot === lot.id);
 check('重连后方块还在（房子、塔）', mine.length === 2 && mine.map((b) => b.kind).join() === 'house,tower' && mine[0].seq < mine[1].seq, JSON.stringify(mine));
 A2.ws.close(); B.ws.close();
+// 没有 build.json 的小镇（像素岛）不能盖房
+const B3 = new Player(B.name, 'b'); B3.token = B.token; B3.user = B.user;
+const wp = await B3.connect('pixel-island');
+const pLot = wp.plots.find((p) => p.kind === 'lot');
+r = await act(B3, { t: 'build', op: 'place', plot: pLot?.id ?? 'plot-1', cell: 0, kind: 'fence' });
+check('没有 build.json 的小镇不能盖房', r?.k === 'n' && r.text.includes('还不能盖房'), r?.text);
+B3.ws.close();
 const bad = results.filter((x) => !x.ok);
 console.log(`\n${results.length - bad.length}/${results.length} 通过`);
 process.exit(bad.length ? 1 : 0);
