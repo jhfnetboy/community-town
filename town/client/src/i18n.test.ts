@@ -83,7 +83,7 @@ describe('词典', () => {
 /** 例外白名单：「文件:字符串」→ 原因。目前没有。 */
 const ALLOW: Record<string, string> = {};
 /** 还没改完的文件（游戏面板、场景、音视频），在下一个 PR 里改成 t() 并把这个名单清空。 */
-const PENDING = new Set(['app.ts', 'panels.ts', 'plotlabel.ts', 'rtc.ts', 'scene.ts', 'live/loader.ts']);
+const PENDING = new Set(['rtc.ts', 'scene.ts', 'live/loader.ts']);
 const CJK = /[㐀-鿿　-〿＀-￯가-힯]/;
 
 /** 极简扫描：跳过注释，收集含 CJK 的字符串字面量（'…' "…" `…`） */
