@@ -25,7 +25,7 @@ const browser = await chromium.launch({ headless: true, args: ['--enable-gpu', '
 async function open(name, skin) {
   const s = await session(name, skin);
   const ctx = await browser.newContext({ viewport: { width: 1200, height: 800 }, permissions: [] });
-  await ctx.addInitScript((v) => { localStorage.setItem('ct.session', v); localStorage.setItem('ct.view', '2d'); }, JSON.stringify({ token: s.token, user: s.user })); // 这个测试测 2D 画面：先选 2D（小城镇默认 3D）
+  await ctx.addInitScript((v) => { localStorage.setItem('ct.session', v); localStorage.setItem('ct.view', '2d'); if (!localStorage.getItem('ct.lang')) localStorage.setItem('ct.lang', 'zh'); }, JSON.stringify({ token: s.token, user: s.user })); // 这个测试测 2D 画面：先选 2D（小城镇默认 3D）
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));

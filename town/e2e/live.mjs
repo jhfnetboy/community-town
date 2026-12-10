@@ -29,7 +29,7 @@ const browser = await chromium.launch({ headless: true, args: GPU });
 async function open(br, name, skin, { mode = null, viewport = { width: 1200, height: 800 }, ...ctxOpts } = {}) {
   const s = await session(name, skin);
   const ctx = await br.newContext({ viewport, permissions: [], ...ctxOpts });
-  await ctx.addInitScript(([v, m]) => { localStorage.setItem('ct.session', v); if (m) localStorage.setItem('ct.view', m); }, [JSON.stringify({ token: s.token, user: s.user }), mode]);
+  await ctx.addInitScript(([v, m]) => { localStorage.setItem('ct.session', v); if (m) localStorage.setItem('ct.view', m); if (!localStorage.getItem('ct.lang')) localStorage.setItem('ct.lang', 'zh'); }, [JSON.stringify({ token: s.token, user: s.user }), mode]);
   // 从页面一打开就记下所有弹出的提示：线上地图加载慢，提示（3.5 秒后消失）可能在测试去看之前就没了
   await ctx.addInitScript(() => {
     window.__toasts = [];

@@ -6,6 +6,7 @@ import { parseTmj, cellCenter, type Tmj } from '../../shared/tmj';
 import type { ExitTarget } from '../../shared/exits';
 import { clearSession, fetchAdmin, fetchTowns, type Stored, type TownItem } from './api';
 import { h, toast, add, del } from './dom';
+import { t } from './i18n';
 import { Net } from './net';
 import { NearbyPanel } from './rtc';
 import { ChatPanel, PlotPanel, TopBar, openBag, openMarket } from './panels';
@@ -43,16 +44,16 @@ export class GameApp implements SceneHost {
   constructor(private root: HTMLElement, private opts: GameOpts) {
     this.slug = opts.slug;
     this.myId = opts.session?.user.id ?? 'me';
-    const name = opts.session?.user.name ?? '游客';
+    const name = opts.session?.user.name ?? t('common.guest');
 
     this.net = new Net({
       onMsg: (m) => this.onServer(m),
       onStatus: (s, n) => {
         if (s === 'open') this.setBanner(null);
-        else this.setBanner(s === 'retry' ? `连接断开，正在重连（第 ${n} 次）…` : '正在连接…');
+        else this.setBanner(s === 'retry' ? t('game.retry', { n }) : t('game.connecting'));
       },
       onFatal: (code, msg) => {
-        if (/auth|token|unauth/i.test(code)) { clearSession(); this.setBanner('登录已失效，请刷新页面重新起名', true); return; }
+        if (/auth|token|unauth/i.test(code)) { clearSession(); this.setBanner(t('game.authExpired'), true); return; }
         this.setBanner(`${msg || code}`, true);
       },
     });
@@ -66,11 +67,11 @@ export class GameApp implements SceneHost {
 
     const gameDiv = h('div', { id: 'game' });
     const zoomBox = h('div', { class: 'zoom' },
-      zoomBtn('放大', '+', () => this.zoom(1.25)), zoomBtn('缩小', '−', () => this.zoom(0.8)));
+      zoomBtn(t('game.zoomIn'), '+', () => this.zoom(1.25)), zoomBtn(t('game.zoomOut'), '−', () => this.zoom(0.8)));
     // 旋转按钮只在 3D 下出现
     this.rotBtns = [
-      zoomBtn('向左转 45°', '⟲', () => this.layer?.rotate(-1)),
-      zoomBtn('向右转 45°', '⟳', () => this.layer?.rotate(1)),
+      zoomBtn(t('game.rotL'), '⟲', () => this.layer?.rotate(-1)),
+      zoomBtn(t('game.rotR'), '⟳', () => this.layer?.rotate(1)),
     ];
     for (const b of this.rotBtns) b.classList.add('hide');
     add(zoomBox, ...this.rotBtns);
@@ -122,7 +123,7 @@ export class GameApp implements SceneHost {
   plotHint(p: PlotState | null): void {
     if (!p) { this.hint.classList.add('hide'); return; }
     const mine = p.owner === this.myId;
-    this.hint.textContent = !p.owner ? '待售：按空格查看' : mine ? (p.kind === 'lot' ? '你的建房地：按空格查看' : '你的菜地：按空格操作') : '按空格查看';
+    this.hint.textContent = !p.owner ? t('hint.sale') : mine ? (p.kind === 'lot' ? t('hint.myLot') : t('hint.myGarden')) : t('hint.view');
     this.hint.classList.remove('hide');
   }
 
@@ -147,20 +148,20 @@ export class GameApp implements SceneHost {
     if (this.layer && this.layerUrl === url) { this.refreshLiveUi(); return; }
     const gen = ++this.liveGen;
     try {
-      if (!hasWebGL()) throw new Error('这台设备不支持 WebGL');
+      if (!hasWebGL()) throw new Error(t('game.noWebgl'));
       const [data, mod] = await Promise.all([loadLiveData(url), loadTownView()]);
       if (gen !== this.liveGen || !this.scene) return; // 期间用户切了 2D 或换了小镇
       this.dropLayer();
       const layer = new LiveLayer(this.liveHost, data, mod, {
         onTap: (x, y) => this.scene?.liveClick(x, y),
-        onSlow: (fps) => { this.setLiveFailed(true); this.disable3D(); toast(`画面太卡（${Math.round(fps)} 帧/秒），已切回 2D`); },
+        onSlow: (fps) => { this.setLiveFailed(true); this.disable3D(); toast(t('game.tooSlow', { fps: Math.round(fps) })); },
       });
       this.layer = layer; this.layerUrl = url;
       this.scene.setLive(layer);
     } catch (e) {
       if (gen !== this.liveGen) return;
       this.setLiveFailed(true);
-      toast(`${explicit ? '' : '3D 视图不可用，用 2D 玩：'}${e instanceof Error ? e.message : String(e)}`);
+      { const msg = e instanceof Error ? e.message : String(e); toast(explicit ? msg : t('game.no3d', { msg })); };
     }
     this.refreshLiveUi();
   }
@@ -182,7 +183,7 @@ export class GameApp implements SceneHost {
   private setBanner(text: string | null, retry = false): void {
     this.banner.classList.toggle('hide', !text);
     this.banner.textContent = text ?? '';
-    if (text && retry) add(this.banner, ' ', h('button', { class: 'btn small', onclick: () => location.reload() }, '刷新'));
+    if (text && retry) add(this.banner, ' ', h('button', { class: 'btn small', onclick: () => location.reload() }, t('common.refresh')));
   }
 
   private async refreshTowns(): Promise<void> {
@@ -194,18 +195,18 @@ export class GameApp implements SceneHost {
     } catch { /* 列表拿不到不影响游戏 */ }
   }
 
-  private switchTown(t: ExitTarget): void {
-    if (!SLUG_RE.test(t.slug)) return;
+  private switchTown(dest: ExitTarget): void {
+    if (!SLUG_RE.test(dest.slug)) return;
     this.net.close();
     this.nearby.closeAll();
     this.plotPanel.close();
     this.scene?.clearWorld();
-    this.slug = t.slug;
-    history.pushState(null, '', `/t/${t.slug}${t.entry ? '#' + encodeURIComponent(t.entry) : ''}`);
-    this.top.setTown(t.slug, this.towns);
-    this.setBanner('正在前往新的小镇…');
-    if (this.opts.offline) { toast('离线调试模式：不切换小镇'); return; }
-    this.net.connect(t.slug, this.opts.session!.token, t.entry);
+    this.slug = dest.slug;
+    history.pushState(null, '', `/t/${dest.slug}${dest.entry ? '#' + encodeURIComponent(dest.entry) : ''}`);
+    this.top.setTown(dest.slug, this.towns);
+    this.setBanner(t('game.going'));
+    if (this.opts.offline) { toast(t('game.offlineNoSwitch')); return; }
+    this.net.connect(dest.slug, this.opts.session!.token, dest.entry);
   }
 
   private onServer(m: ServerMsg): void {
@@ -250,8 +251,8 @@ export class GameApp implements SceneHost {
       const c = cellCenter(pm, entry[0]!);
       const plots: PlotState[] = pm.plots.map((p) => ({ id: p.id, x: p.rect.x, y: p.rect.y, w: p.rect.w, h: p.rect.h, kind: p.kind, owner: null, ownerName: null, crop: null, plantedAt: null, readyAt: null }));
       this.top.setOnline(1);
-      void this.scene?.loadTown({ slug: this.slug, mapUrl: OFFLINE_MAP, you: { id: this.myId, name: this.opts.session?.user.name ?? '游客', skin: this.opts.session?.user.skin ?? 'boy' }, spawn: { x: c.x, y: c.y - 8, d: 0 as Dir }, plots });
-    } catch (e) { toast(`离线地图加载失败：${e instanceof Error ? e.message : String(e)}`); }
+      void this.scene?.loadTown({ slug: this.slug, mapUrl: OFFLINE_MAP, you: { id: this.myId, name: this.opts.session?.user.name ?? t('common.guest'), skin: this.opts.session?.user.skin ?? 'boy' }, spawn: { x: c.x, y: c.y - 8, d: 0 as Dir }, plots });
+    } catch (e) { toast(t('game.offlineMapFail', { msg: e instanceof Error ? e.message : String(e) })); }
   }
 }
 
