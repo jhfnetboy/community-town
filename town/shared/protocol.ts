@@ -1,6 +1,7 @@
 // 实时协议：浏览器 ↔ TownRoom Durable Object，JSON over WebSocket。
 // 设计见 docs/DESIGN-town-runtime.md 第 3 节。这个文件是前后端的约定，改动要两边一起改。
 // 坐标单位为像素（整数）；方向 d：0 下、1 左、2 右、3 上。
+import type { BuildBlock } from './build';
 
 export type Dir = 0 | 1 | 2 | 3;
 export type Viewport = [x0: number, y0: number, x1: number, y1: number];
@@ -27,6 +28,9 @@ export type ClientMsg =
   | { t: 'sig'; to: string; data: unknown }
   | { t: 'plot'; op: 'claim' | 'plant' | 'harvest'; plot: string; item?: string }
   | { t: 'buy'; item: string; qty: number }
+  /** 盖房（见 shared/build.ts）。place 放一块，erase 拆一块（只能拆该列最上面那块） */
+  | { t: 'build'; op: 'place'; plot: string; cell: number; kind: string; rot?: 0 | 1 | 2 | 3; style?: number }
+  | { t: 'build'; op: 'erase'; plot: string; cell: number }
   | { t: 'emote'; e: string }
   | { t: 'ping' };
 
@@ -56,10 +60,14 @@ export type Ev =
   | { k: 'x'; x: number; y: number }
   | { k: 'em'; id: string; e: string }
   | { k: 'n'; text: string }
-  | { k: 'bag'; inventory: { [item: string]: number } };
+  | { k: 'bag'; inventory: { [item: string]: number } }
+  /** 有人放了一块（广播给全镇） */
+  | { k: 'bd'; block: BuildBlock }
+  /** 有人拆了一块（广播给全镇） */
+  | { k: 'bx'; plot: string; cell: number };
 
 export type ServerMsg =
-  | { t: 'welcome'; you: PlayerInfo; slug: string; mapUrl: string; spawn: { x: number; y: number; d: Dir }; plots: PlotState[]; online: number }
+  | { t: 'welcome'; you: PlayerInfo; slug: string; mapUrl: string; spawn: { x: number; y: number; d: Dir }; plots: PlotState[]; online: number; blocks: BuildBlock[] }
   | { t: 'b'; e: Ev[] }
   | { t: 'err'; code: string; msg: string };
 

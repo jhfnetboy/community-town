@@ -7,7 +7,7 @@ import type { DirectoryRpc, TownMeta } from '../../shared/directory-api';
 import { STARTER_KIT, materialPrice } from '../../shared/items';
 import {
   CodedError, buyFromStation, canonSpecialty, checkIp, checkLabel, checkMove, checkNote, checkSkin, checkSlug, checkUuid,
-  cleanPersonName, freezeOffer, grant, guestRateExempt, ledgerReason, rateStep, releaseOffer, sellToStation, settleOffer, takeFrom, giveTo,
+  cleanPersonName, freezeOffer, giveItems as creditItems, grant, guestRateExempt, ledgerReason, rateStep, releaseOffer, sellToStation, settleOffer, takeFrom, giveTo, takeItems as debitItems,
   type Balances, type LedgerEntry, type OfferTerms,
 } from './market';
 
@@ -296,6 +296,40 @@ export class Directory extends DurableObject<Env> implements DirectoryRpc {
     });
   }
 
+  /** 物品表必须是普通对象。数量和原因不合法就抛错，不进事务。 */
+  #itemBag(uid: string, items: unknown, reason: string): { [item: string]: number } {
+    if (items == null || typeof items !== 'object' || Array.isArray(items)) throw new CodedError('bad_request', '物品不合法');
+    const bag: { [item: string]: number } = {};
+    for (const [item, qty] of Object.entries(items as Record<string, unknown>)) {
+      if (typeof qty !== 'number') throw new CodedError('bad_request', '数量要是 1 到 999 的整数');
+      checkMove(uid, item, qty, reason);
+      bag[item] = qty;
+    }
+    return bag;
+  }
+
+  async takeItems(uid: string, items: { [item: string]: number }, reason: string): Promise<boolean> {
+    const id = checkUuid(uid, '用户');
+    const bag = this.#itemBag(id, items, reason);
+    if (Object.keys(bag).length === 0) return true;
+    return this.#tx(() => {
+      const result = debitItems(this.#balances([id]), id, bag, reason);
+      if (!result.ok) return false;
+      this.#applyLedger(result.ledger);
+      return true;
+    });
+  }
+
+  async giveItems(uid: string, items: { [item: string]: number }, reason: string): Promise<void> {
+    const id = checkUuid(uid, '用户');
+    const bag = this.#itemBag(id, items, reason);
+    if (Object.keys(bag).length === 0) return;
+    this.#tx(() => {
+      const result = creditItems(this.#balances([id]), id, bag, reason);
+      this.#applyLedger(result.ledger);
+    });
+  }
+
   async reportOnline(slug: string, online: number): Promise<void> {
     const id = checkSlug(slug);
     if (typeof online !== 'number' || !Number.isInteger(online) || online < 0 || online > 1_000_000) {
@@ -517,7 +551,8 @@ export class Directory extends DurableObject<Env> implements DirectoryRpc {
     if (typeof townSlug !== 'string') throw new CodedError('bad_request', '小镇代号不合法');
     const price = materialPrice(item, townSlug);
     if (price == null) throw new CodedError('bad_request', '不是建材');
-    const reason = ledgerReason('mat', townSlug, item);
+    // 只记建材名（stone / wood / paper）：长 slug 时 ledgerReason 截到 41 字符，带 mat: 前缀会把种类截掉（#20 评审 L1）
+    const reason = ledgerReason('mat', townSlug, item.slice(4));
     return this.#tx(() => {
       if (!this.#rows(`SELECT id FROM users WHERE id = ?`, id)[0]) throw new CodedError('not_found', '没有这个用户');
       const bought = buyFromStation(this.#balances([id]), id, item, qty, price);

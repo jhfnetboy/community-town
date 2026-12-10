@@ -99,7 +99,7 @@ export class TownRoom extends DurableObject<Env> {
 
     const welcome: ServerMsg = {
       t: 'welcome', you: { id: info.id, name, skin }, slug, mapUrl: this.mapUrl,
-      spawn, plots: this.allPlots(), online: this.conns.size,
+      spawn, plots: this.allPlots(), online: this.conns.size, blocks: [], // 盖房：服务端实现前先发空表
     };
     server.send(JSON.stringify(welcome));
 
