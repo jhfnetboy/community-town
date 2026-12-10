@@ -9,10 +9,12 @@ import {
   type ClientMsg, type Dir, type Ev, type PlotState, type ServerMsg,
 } from '../../shared/protocol';
 import { cellAt, cellCenter, parseTmj, type ParsedMap, type Tmj } from '../../shared/tmj';
+import { BUILD_COST, refundOf, type BuildBlock, type BuildSpec } from '../../shared/build';
 import { CROPS, ITEM_NAMES, materialPrice, plotCost, seedOf } from '../../shared/items';
+import { blockedCells, checkErase, checkPlace, parseBuildSpec } from './build';
 import { ledgerReason } from './market';
 import {
-  GroupSim, RateLimiter, defaultViewport, diffVisible, newMoveState, sameSet, validateMove, zoneOf, zonesOfViewport,
+  GroupSim, RateLimiter, defaultViewport, diffVisible, nearestOpenCell, newMoveState, sameSet, validateMove, zoneOf, zonesOfViewport,
   type GroupDelta, type MoveState,
 } from './sim';
 
@@ -55,12 +57,22 @@ export class TownRoom extends DurableObject<Env> {
   private busyPlots = new Set<string>();
   /** 正在买地的用户。同一人同时只能买一块，否则并发两笔会绕过「每人一块」 */
   private busyUsers = new Set<string>();
+  /** 这份地图的 build.json。null 表示没有或整份不合法，这个镇不能盖房。 */
+  private build: BuildSpec | null = null;
+  /** 玩家实心方块盖住的 2D 格。底图 blocked 不动，移动校验两边一起看。 */
+  private overlay = new Set<number>();
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     ctx.storage.sql.exec(
       `CREATE TABLE IF NOT EXISTS plots (
          id TEXT PRIMARY KEY, owner TEXT, owner_name TEXT, crop TEXT, planted_at INTEGER, ready_at INTEGER)`,
+    );
+    ctx.storage.sql.exec(
+      `CREATE TABLE IF NOT EXISTS lot_blocks (
+         plot_id TEXT NOT NULL, cell INTEGER NOT NULL, kind TEXT NOT NULL, color INTEGER NOT NULL,
+         rot INTEGER NOT NULL, style INTEGER NOT NULL, seq INTEGER NOT NULL,
+         PRIMARY KEY (plot_id, cell))`,
     );
     // 心跳直接由运行时应答，不唤醒 DO
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('{"t":"ping"}', '{"t":"pong"}'));
@@ -99,7 +111,7 @@ export class TownRoom extends DurableObject<Env> {
 
     const welcome: ServerMsg = {
       t: 'welcome', you: { id: info.id, name, skin }, slug, mapUrl: this.mapUrl,
-      spawn, plots: this.allPlots(), online: this.conns.size, blocks: [], // 盖房：服务端实现前先发空表
+      spawn, plots: this.allPlots(), online: this.conns.size, blocks: this.allBlocks(),
     };
     server.send(JSON.stringify(welcome));
 
@@ -135,6 +147,7 @@ export class TownRoom extends DurableObject<Env> {
       case 'chat': this.onChat(c, m); break;
       case 'sig': this.onSig(c, m); break;
       case 'plot': await this.onPlot(c, m); break;
+      case 'build': await this.onBuild(c, m); break;
       case 'buy': await this.onBuy(c, m); break;
       case 'emote': this.onEmote(c, m); break;
       case 'ping': break; // 正常由自动应答处理
@@ -209,10 +222,8 @@ export class TownRoom extends DurableObject<Env> {
     return this.mapLoading;
   }
 
-  private async loadMap(slug: string): Promise<void> {
-    const meta = await directoryOf(this.env).town(slug);
-    if (!meta) throw new Error('小镇不存在');
-    const path = meta.mapUrl.startsWith('/') ? meta.mapUrl : new URL(meta.mapUrl, 'https://assets.local').pathname;
+  /** 先 R2（TOWN_FILES）再静态资源。required 时缺失或失败抛错；否则当成没有这个文件。 */
+  private async readMapFile(path: string, required: boolean): Promise<string | null> {
     let text: string | null = null;
     const m = path.match(/^\/maps\/(.+)$/);
     if (m && !m[1]!.includes('..')) {
@@ -221,11 +232,39 @@ export class TownRoom extends DurableObject<Env> {
     }
     if (text === null) {
       const res = await this.env.ASSETS.fetch(new Request('https://assets.local' + path));
-      if (!res.ok) throw new Error(`地图文件读取失败 (${res.status})`);
+      if (!res.ok) {
+        if (!required) return null;
+        throw new Error(`地图文件读取失败 (${res.status})`);
+      }
       text = await res.text();
     }
-    const map = parseTmj(JSON.parse(text) as Tmj);
+    return text;
+  }
+
+  private async loadMap(slug: string): Promise<void> {
+    const meta = await directoryOf(this.env).town(slug);
+    if (!meta) throw new Error('小镇不存在');
+    const path = meta.mapUrl.startsWith('/') ? meta.mapUrl : new URL(meta.mapUrl, 'https://assets.local').pathname;
+    const text = await this.readMapFile(path, true);
+    const map = parseTmj(JSON.parse(text!) as Tmj);
+    const buildPath = path.replace(/[^/]+$/, 'build.json');
+    let spec: BuildSpec | null = null;
+    if (buildPath !== path) {
+      try {
+        const raw = await this.readMapFile(buildPath, false);
+        if (raw != null) {
+          try { spec = parseBuildSpec(JSON.parse(raw), map.cols, map.rows); }
+          catch { spec = null; }
+          if (!spec) console.error('build.json invalid', buildPath);
+        }
+      } catch (e) {
+        console.error('build.json', buildPath, e);
+        spec = null;
+      }
+    }
     this.map = map; this.mapUrl = meta.mapUrl; this.specialty = meta.specialty; this.slug = slug;
+    this.build = spec;
+    this.overlay = spec ? blockedCells(spec, this.allBlocks()) : new Set();
   }
 
   private isSilent(x: number, y: number): boolean {
@@ -237,10 +276,14 @@ export class TownRoom extends DurableObject<Env> {
   /** 出生点：入口格里随机一格（没有指定入口就 start，再没有就第一个可走格） */
   private pickSpawn(entry: string | null): { x: number; y: number; d: Dir } {
     const m = this.map!;
-    const usable = (cells: number[] | undefined) => (cells ?? []).filter((i) => m.blocked[i] !== 1);
+    const open = (i: number) => m.blocked[i] !== 1 && !this.overlay.has(i);
+    const usable = (cells: number[] | undefined) => (cells ?? []).filter((i) => open(i));
     let cells = entry ? usable(m.entries.get(entry)) : [];
     if (!cells.length) cells = usable(m.entries.get('start'));
-    if (!cells.length) { const i = m.blocked.indexOf(0); cells = i >= 0 ? [i] : [0]; }
+    if (!cells.length) {
+      const i = m.blocked.findIndex((v, idx) => v === 0 && !this.overlay.has(idx));
+      cells = i >= 0 ? [i] : [0];
+    }
     const i = cells[Math.floor(Math.random() * cells.length)]!;
     const p = cellCenter(m, i);
     // 脚下中点要落在这一格内：y 取格子中心上方 FOOT_DY 的位置
@@ -251,7 +294,7 @@ export class TownRoom extends DurableObject<Env> {
 
   private onMove(c: Conn, m: Record<string, unknown>) {
     if (!isDir(m.d) || (m.m !== 0 && m.m !== 1)) return;
-    const verdict = validateMove(this.map!, c.mv, m.x, m.y, Date.now());
+    const verdict = validateMove(this.map!, c.mv, m.x, m.y, Date.now(), this.overlay);
     if (!verdict.ok) {
       if (verdict.reason !== 'shape') this.push(c, { k: 'x', x: c.mv.x, y: c.mv.y });
       return;
@@ -380,7 +423,16 @@ export class TownRoom extends DurableObject<Env> {
     this.restoreConns(); // 休眠醒来时先把在线的人找回来，下面的广播才发得到
     if (!this.map?.plots.some((p) => p.id === id)) return { ok: false, code: 'not_found' };
     if (this.busyPlots.has(id)) return { ok: false, code: 'busy' };
-    const released = this.ctx.storage.sql.exec('DELETE FROM plots WHERE id = ?', id).rowsWritten > 0;
+    const sql = this.ctx.storage.sql;
+    let gone: { cell: number }[] = [];
+    let released = false;
+    this.ctx.storage.transactionSync(() => {
+      gone = sql.exec<{ cell: number }>('SELECT cell FROM lot_blocks WHERE plot_id = ? ORDER BY seq ASC', id).toArray();
+      sql.exec('DELETE FROM lot_blocks WHERE plot_id = ?', id);
+      released = sql.exec('DELETE FROM plots WHERE id = ?', id).rowsWritten > 0;
+    });
+    this.overlay = this.build ? blockedCells(this.build, this.allBlocks()) : new Set();
+    for (const row of gone) this.broadcastEv({ k: 'bx', plot: id, cell: Number(row.cell) });
     if (released) this.broadcastPlot(id);
     return { ok: true, released, plot: this.plotState(id)! };
   }
@@ -528,6 +580,155 @@ export class TownRoom extends DurableObject<Env> {
     } finally {
       this.busyPlots.delete(id);
     }
+  }
+
+  // ───────────── 盖房 / 拆房 ─────────────
+
+  private allBlocks(): BuildBlock[] {
+    const asRot = (n: number): 0 | 1 | 2 | 3 => (n === 1 || n === 2 || n === 3 ? n : 0);
+    return this.ctx.storage.sql.exec<{ plot_id: string; cell: number; kind: string; color: number; rot: number; style: number; seq: number }>(
+      'SELECT plot_id, cell, kind, color, rot, style, seq FROM lot_blocks ORDER BY seq ASC, plot_id ASC, cell ASC',
+    ).toArray().map((r) => ({
+      plot: String(r.plot_id), cell: Number(r.cell), kind: String(r.kind), color: Number(r.color),
+      rot: asRot(Number(r.rot)), style: Number(r.style), seq: Number(r.seq),
+    }));
+  }
+
+  private nextSeq(): number {
+    const row = this.ctx.storage.sql.exec<{ m: number }>('SELECT COALESCE(MAX(seq), 0) AS m FROM lot_blocks').toArray()[0];
+    return Number(row?.m ?? 0) + 1;
+  }
+
+  private broadcastEv(ev: Ev) {
+    for (const q of this.conns.values()) this.push(q, ev);
+  }
+
+  /** 放下方块后，把正站在新挡路格里的人推到最近的可走格。 */
+  private shoveOff(cells: readonly number[]) {
+    const m = this.map;
+    if (!m || cells.length === 0) return;
+    const bad = new Set(cells);
+    for (const c of this.conns.values()) {
+      const foot = cellAt(m, c.info.x, c.info.y + FOOT_DY);
+      if (!bad.has(foot)) continue;
+      const dest = nearestOpenCell(m, this.overlay, foot);
+      if (dest < 0) continue;
+      const p = cellCenter(m, dest);
+      const x = Math.round(p.x), y = Math.round(p.y - FOOT_DY);
+      c.mv.x = x; c.mv.y = y; c.mv.t = Date.now();
+      c.info.x = x; c.info.y = y;
+      c.ws.serializeAttachment(c.info);
+      this.push(c, { k: 'x', x, y });
+      this.refreshSubject(c);
+      this.applyGroupDelta(this.groups.upsert(c.info.id, x, y, c.info.m === 1, this.isSilent(x, y)));
+    }
+  }
+
+  private refreshOverlay(shove: boolean) {
+    const prev = this.overlay;
+    this.overlay = this.build ? blockedCells(this.build, this.allBlocks()) : new Set();
+    if (!shove) return;
+    const added: number[] = [];
+    for (const i of this.overlay) if (!prev.has(i)) added.push(i);
+    this.shoveOff(added);
+  }
+
+  private async onBuild(c: Conn, m: Record<string, unknown>) {
+    const op = m.op, id = m.plot;
+    if ((op !== 'place' && op !== 'erase') || typeof id !== 'string' || id.length === 0 || id.length > 64) return;
+    if (!c.plotLimit.allow(Date.now())) { this.push(c, { k: 'n', text: '操作太频繁' }); return; }
+    if (!this.build) { this.push(c, { k: 'n', text: '这个小镇还不能盖房' }); return; }
+    const def = this.map!.plots.find((p) => p.id === id);
+    if (!def || def.kind !== 'lot') { this.push(c, { k: 'n', text: '这块地不能盖房' }); return; }
+    if (typeof m.cell !== 'number' || !Number.isInteger(m.cell)) {
+      this.push(c, { k: 'n', text: op === 'erase' ? '这里没有方块' : '这里放不了' });
+      return;
+    }
+    if (!this.nearPlot(c, id)) { this.push(c, { k: 'n', text: '离这块地太远了' }); return; }
+    if (this.busyPlots.has(id)) { this.push(c, { k: 'n', text: '这块地正忙，请稍后再试' }); return; }
+    const cell = m.cell;
+    const uid = c.info.uid;
+    const owner = this.plotRows().get(id)?.owner ?? null;
+    const req = { uid, plot: id, cell, kind: m.kind, rot: m.rot, style: m.style };
+    this.busyPlots.add(id);
+    try {
+      if (op === 'place') await this.placeBlock(c, id, uid, req, owner);
+      else await this.eraseBlock(c, id, uid, req, owner);
+    } finally {
+      this.busyPlots.delete(id);
+    }
+  }
+
+  private async placeBlock(c: Conn, id: string, uid: string, req: { uid: string; plot: string; cell: number; kind?: unknown; rot?: unknown; style?: unknown }, owner: string | null) {
+    const decision = checkPlace(this.build, this.allBlocks(), req, owner);
+    if (!decision.ok) { this.push(c, { k: 'n', text: decision.text }); return; }
+    const cost = BUILD_COST[decision.kind] ?? {};
+    const dir = directoryOf(this.env);
+    let paid = false;
+    try {
+      paid = await dir.takeItems(uid, cost, ledgerReason('build', this.slug, id));
+    } catch (e) {
+      console.error('build take failed', this.slug, id, uid, e);
+      this.push(c, { k: 'n', text: '放不了，请稍后再试' });
+      return;
+    }
+    if (!paid) { this.push(c, { k: 'n', text: '建材不够' }); return; }
+    const refund = () => dir.giveItems(uid, cost, ledgerReason('build-refund', this.slug, id))
+      .catch((refundErr) => console.error('build refund failed', this.slug, id, uid, refundErr));
+    // 扣建材要跨 DO，中间别人可能在别的地上放了同一格。写之前再查一次；写失败才退建材。
+    let block: BuildBlock;
+    try {
+      const again = checkPlace(this.build, this.allBlocks(), req, owner);
+      if (!again.ok) {
+        await refund();
+        this.push(c, { k: 'n', text: again.text });
+        return;
+      }
+      const seq = this.nextSeq();
+      this.ctx.storage.sql.exec(
+        `INSERT INTO lot_blocks (plot_id, cell, kind, color, rot, style, seq) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        again.plot, again.cell, again.kind, again.color, again.rot, again.style, seq,
+      );
+      block = {
+        plot: again.plot, cell: again.cell, kind: again.kind, color: again.color, rot: again.rot, style: again.style, seq,
+      };
+    } catch (e) {
+      await refund();
+      console.error('build insert failed', this.slug, id, uid, e);
+      this.push(c, { k: 'n', text: '放不了，请稍后再试' });
+      return;
+    }
+    this.broadcastEv({ k: 'bd', block });
+    this.refreshOverlay(true);
+  }
+
+  private async eraseBlock(c: Conn, id: string, uid: string, req: { uid: string; plot: string; cell: number }, owner: string | null) {
+    const decision = checkErase(this.build, this.allBlocks(), req, owner);
+    if (!decision.ok) { this.push(c, { k: 'n', text: decision.text }); return; }
+    const block = decision.block;
+    const sql = this.ctx.storage.sql;
+    const wrote = sql.exec('DELETE FROM lot_blocks WHERE plot_id = ? AND cell = ?', block.plot, block.cell).rowsWritten;
+    if (wrote !== 1) { this.push(c, { k: 'n', text: '这里没有方块' }); return; }
+    const back = refundOf(block.kind);
+    try {
+      if (Object.keys(back).length > 0) {
+        await directoryOf(this.env).giveItems(uid, back, ledgerReason('unbuild', this.slug, id));
+      }
+    } catch (e) {
+      try {
+        sql.exec(
+          `INSERT INTO lot_blocks (plot_id, cell, kind, color, rot, style, seq) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          block.plot, block.cell, block.kind, block.color, block.rot, block.style, block.seq,
+        );
+      } catch (restoreErr) {
+        console.error('unbuild restore failed', this.slug, id, uid, restoreErr);
+      }
+      console.error('unbuild refund failed', this.slug, id, uid, e);
+      this.push(c, { k: 'n', text: '拆不了，请稍后再试' });
+      return;
+    }
+    this.broadcastEv({ k: 'bx', plot: block.plot, cell: block.cell });
+    this.refreshOverlay(false);
   }
 
   // ───────────── 合批发送 ─────────────
