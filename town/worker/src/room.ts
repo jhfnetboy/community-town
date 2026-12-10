@@ -9,7 +9,7 @@ import {
   type ClientMsg, type Dir, type Ev, type PlotState, type ServerMsg,
 } from '../../shared/protocol';
 import { cellAt, cellCenter, parseTmj, type ParsedMap, type Tmj } from '../../shared/tmj';
-import { CROPS, plotCost, seedOf } from '../../shared/items';
+import { CROPS, ITEM_NAMES, materialPrice, plotCost, seedOf } from '../../shared/items';
 import { ledgerReason } from './market';
 import {
   GroupSim, RateLimiter, defaultViewport, diffVisible, newMoveState, sameSet, validateMove, zoneOf, zonesOfViewport,
@@ -135,6 +135,7 @@ export class TownRoom extends DurableObject<Env> {
       case 'chat': this.onChat(c, m); break;
       case 'sig': this.onSig(c, m); break;
       case 'plot': await this.onPlot(c, m); break;
+      case 'buy': await this.onBuy(c, m); break;
       case 'emote': this.onEmote(c, m); break;
       case 'ping': break; // 正常由自动应答处理
       default: break;
@@ -395,6 +396,25 @@ export class TownRoom extends DurableObject<Env> {
     if (!def) return false;
     const fx = c.info.x, fy = c.info.y + FOOT_DY, r = def.rect, pad = TILE * 2;
     return fx >= r.x - pad && fx <= r.x + r.w + pad && fy >= r.y - pad && fy <= r.y + r.h + pad;
+  }
+
+  private async onBuy(c: Conn, m: Record<string, unknown>) {
+    const item = m.item;
+    const qty = m.qty;
+    if (typeof item !== 'string' || materialPrice(item, this.slug) == null
+      || typeof qty !== 'number' || !Number.isInteger(qty) || qty < 1 || qty > 99) {
+      this.push(c, { k: 'n', text: '购买失败，请稍后再试' });
+      return;
+    }
+    if (!c.plotLimit.allow(Date.now())) { this.push(c, { k: 'n', text: '操作太频繁' }); return; }
+    try {
+      const bought = await directoryOf(this.env).buyMaterial(c.info.uid, item, qty, this.slug);
+      this.push(c, { k: 'bag', inventory: bought.inventory });
+      this.push(c, { k: 'n', text: `买了 ${qty} 个${ITEM_NAMES[item] ?? item}，花了 ${bought.coins} 金币` });
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : '';
+      this.push(c, { k: 'n', text: msg.includes('金币不够') ? '金币不够' : '购买失败，请稍后再试' });
+    }
   }
 
   private async onPlot(c: Conn, m: Record<string, unknown>) {
