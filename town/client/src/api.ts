@@ -1,5 +1,5 @@
 // HTTP API 封装与会话存储（localStorage）。接口形状见 docs/DESIGN-town-runtime.md 第 5 节。
-import { CROPS } from '../../shared/items';
+import { CROPS, MATERIALS } from '../../shared/items';
 import { hasKey, t } from './i18n';
 
 export interface User { id: string; name: string; skin: string }
@@ -99,10 +99,11 @@ function itemName(id: string): string {
   const k = `item.${id.replace(':', '.')}`;
   return hasKey(k) ? t(k) : id;
 }
-/** 物品显示名，作物类带 emoji */
+/** 物品显示名，作物和建材带 emoji */
 export function itemLabel(id: string): string {
   const crop = id.startsWith('seed:') || id.startsWith('crop:') ? CROPS[id.slice(id.indexOf(':') + 1)] : undefined;
-  return `${crop ? crop.emoji + ' ' : id === 'coin' ? '🪙 ' : ''}${itemName(id)}`;
+  const mark = crop?.emoji ?? MATERIALS[id]?.emoji;
+  return `${mark ? mark + ' ' : id === 'coin' ? '🪙 ' : ''}${itemName(id)}`;
 }
 /** 收购站卖收获物（服务端裁决，返回卖完后的整个背包） */
 export const sellCrop = (item: string, qty: number) =>

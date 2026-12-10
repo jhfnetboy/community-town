@@ -151,6 +151,24 @@ check('乙接单', take.status < 300, JSON.stringify(take.j).slice(0, 160));
 const ia = (await api('/api/me', { token: A.token })).j.inventory ?? {}, ib = (await api('/api/me', { token: B.token })).j.inventory ?? {};
 check('成交后背包正确', ia['seed:carrot'] === 2 && ib['seed:carrot'] === 4 && ib['seed:tulip'] === 2, `甲 ${JSON.stringify(ia)} 乙 ${JSON.stringify(ib)}`);
 
+// 建材：乙在小城镇买石头（本镇特产 4 金币一个）；金币不够、非建材都被拒
+{
+  const coin0 = ib.coin ?? 0;
+  let from = B.events.length;
+  B.send({ t: 'buy', item: 'mat:stone', qty: 3 });
+  const bag = await B.waitFor((e) => e.k === 'bag' && B.events.indexOf(e) >= from);
+  check('买 3 个石头（特产价 4）', !!bag && bag.inventory['mat:stone'] === 3 && bag.inventory.coin === coin0 - 12, JSON.stringify(bag?.inventory ?? null));
+  from = B.events.length;
+  B.send({ t: 'buy', item: 'mat:wood', qty: 99 });
+  const poor = await B.waitFor((e) => e.k === 'n' && B.events.indexOf(e) >= from);
+  check('金币不够买 99 个木头', !!poor && poor.text.includes('金币不够'), poor?.text ?? '没有通知');
+  from = B.events.length;
+  B.send({ t: 'buy', item: 'constructor', qty: 1 });
+  const bad = await B.waitFor((e) => e.k === 'n' && B.events.indexOf(e) >= from);
+  const ib2 = (await api('/api/me', { token: B.token })).j.inventory ?? {};
+  check('非建材买不了、背包不变', !!bad && !B.events.slice(from).some((e) => e.k === 'bag') && ib2.coin === coin0 - 12 && !Object.hasOwn(ib2, 'constructor'), `${bad?.text} ${JSON.stringify(ib2)}`);
+}
+
 }
 
 // 入口：乙去像素岛的 entry-1

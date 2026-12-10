@@ -1,7 +1,7 @@
 // DOM 面板：顶栏、聊天、地块、背包、集市。所有用户文本都经 h() 走 text node。
 import { CHAT_MAX } from '../../shared/protocol';
 import type { PlotState } from '../../shared/protocol';
-import { CROPS, ITEM_NAMES, plotCost, sellPriceOf, stageOf } from '../../shared/items';
+import { CROPS, ITEM_NAMES, MATERIALS, MATERIAL_SPECIALTY, materialPrice, plotCost, sellPriceOf, stageOf } from '../../shared/items';
 import { api, cropName, fetchInventory, fetchMarket, itemLabel, sellCrop, type Inventory, type TownItem } from './api';
 import { clear, h, modal, toast, add, del, langSelect } from './dom';
 import { t } from './i18n';
@@ -184,14 +184,38 @@ export class PlotPanel {
 }
 
 // ───────────── 背包 ─────────────
-export async function openBag(): Promise<void> {
+let showBag: ((inv: Inventory) => void) | null = null;
+let bagRev = 0;
+
+/** 服务端 bag 事件：背包正开着就刷一行。 */
+export function applyBag(inv: Inventory): void {
+  bagRev++;
+  showBag?.(inv);
+}
+
+export async function openBag(townSlug: () => string, buy: (item: string, qty: number) => void): Promise<void> {
   const body = h('div', { class: 'grid' }, t('bag.loading'));
-  modal(t('bag.title'), body);
-  const render = (inv: Inventory) => {
+  let render: (inv: Inventory) => void = () => {};
+  modal(t('bag.title'), body, () => { if (showBag === render) showBag = null; });
+  render = (inv: Inventory) => {
     clear(body);
     add(body, h('div', { class: 'item' }, itemLabel('coin'), h('b', null, `×${inv.coin ?? 0}`)));
-    const ents = Object.entries(inv).filter(([k]) => k !== 'coin');
-    if (!ents.length) add(body, t('bag.empty'));
+    const slug = townSlug();
+    add(body, h('h4', null, t('bag.materials')));
+    for (const mat of Object.values(MATERIALS)) {
+      const price = materialPrice(mat.id, slug);
+      if (price == null) continue;
+      const special = MATERIAL_SPECIALTY[slug] === mat.id;
+      add(body, h('div', { class: 'item' },
+        itemLabel(mat.id),
+        h('b', null, `×${inv[mat.id] ?? 0}`),
+        h('span', { class: 'dim' }, t(special ? 'bag.unitSpecial' : 'bag.unit', { price })),
+        h('button', { class: 'btn small', onclick: () => buy(mat.id, 1) }, t('bag.buy1')),
+        h('button', { class: 'btn small', onclick: () => buy(mat.id, 10) }, t('bag.buy10'))));
+    }
+    const ents = Object.entries(inv).filter(([k]) => k !== 'coin' && !Object.hasOwn(MATERIALS, k));
+    const holdingMat = Object.keys(MATERIALS).some((id) => (inv[id] ?? 0) > 0);
+    if (!ents.length && !holdingMat) add(body, t('bag.empty'));
     for (const [k, n] of ents) {
       const price = sellPriceOf(k);
       const row = h('div', { class: 'item' }, itemLabel(k), h('b', null, `×${n}`));
@@ -210,8 +234,12 @@ export async function openBag(): Promise<void> {
       add(body, row);
     }
   };
-  try { render(await fetchInventory()); }
-  catch (e) { clear(body); add(body, String(e instanceof Error ? e.message : e)); }
+  showBag = render;
+  const seen = bagRev;
+  try {
+    const inv = await fetchInventory();
+    if (seen === bagRev && showBag === render) render(inv);
+  } catch (e) { clear(body); add(body, String(e instanceof Error ? e.message : e)); }
 }
 
 // ───────────── 集市 ─────────────
