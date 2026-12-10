@@ -1,6 +1,6 @@
 // 背包和集市的纯逻辑。不碰 SQLite：Directory 在 transactionSync 里读出余额、调用这里、再按账本落库。
 // 这些函数都不修改入参。数量不够时返回 ok:false，不产生账本；入参不合法则抛带 code 的 CodedError。
-import { CROPS, isItem, seedOf } from '../../shared/items';
+import { CROPS, isItem, seedOf, sellPriceOf } from '../../shared/items';
 
 /** 跨 RPC 时自定义字段会丢，所以把 code 写进 name，并放进 message 的 [code] 前缀。 */
 export class CodedError extends Error {
@@ -90,8 +90,10 @@ export function canonSpecialty(value: unknown): string {
 export function checkMove(uid: string, item: string, qty: number, reason: string): void {
   if (typeof uid !== 'string' || !ACTOR_RE.test(uid)) throw new CodedError('bad_request', '用户 id 不合法');
   if (typeof item !== 'string' || !isItem(item)) throw new CodedError('bad_request', '不是已知物品');
-  if (typeof qty !== 'number' || !Number.isInteger(qty) || qty < 1 || qty > 999) {
-    throw new CodedError('bad_request', '数量要是 1 到 999 的整数');
+  // 金币一次可以到 10 万（卖 999 个南瓜、集市用金币标价）；别的物品仍是 1..999。
+  const cap = item === 'coin' ? 100_000 : 999;
+  if (typeof qty !== 'number' || !Number.isInteger(qty) || qty < 1 || qty > cap) {
+    throw new CodedError('bad_request', `数量要是 1 到 ${cap} 的整数`);
   }
   if (typeof reason !== 'string' || !REASON_RE.test(reason)) throw new CodedError('bad_request', '账本原因不合法');
 }
@@ -172,6 +174,25 @@ export function settleOffer(bal: Balances, offer: OfferTerms, buyer: string): Re
   const earn = giveTo(pay.inventory, offer.uid, offer.want, offer.wantQty, 'offer-earn');
   const gain = giveTo(earn.inventory, buyer, offer.give, offer.giveQty, 'offer-gain');
   return { ok: true, inventory: gain.inventory, ledger: [...pay.ledger, ...earn.ledger, ...gain.ledger] };
+}
+
+/**
+ * 收购站：扣收获物、按卖价加金币。两条账的原因都是 sell。
+ * 不是收获物或数量不在 1..999 抛 bad_request；数量不够则 ok:false，入参不动。
+ */
+export function sellToStation(bal: Balances, uid: string, item: string, qty: number): Result {
+  if (typeof uid !== 'string' || !ACTOR_RE.test(uid)) throw new CodedError('bad_request', '用户 id 不合法');
+  if (typeof qty !== 'number' || !Number.isInteger(qty) || qty < 1 || qty > 999) {
+    throw new CodedError('bad_request', '数量要是 1 到 999 的整数');
+  }
+  const price = typeof item === 'string' ? sellPriceOf(item) : null;
+  if (price == null) throw new CodedError('bad_request', '收购站只收收获物');
+  const coins = price * qty;
+  checkMove(uid, 'coin', coins, 'sell');
+  const taken = takeFrom(bal, uid, item, qty, 'sell');
+  if (!taken.ok) return taken;
+  const paid = giveTo(taken.inventory, uid, 'coin', coins, 'sell');
+  return { ok: true, inventory: paid.inventory, ledger: [...taken.ledger, ...paid.ledger] };
 }
 
 /** 撤单：把冻结的 give 退回挂单人，账本原因 offer-release。 */

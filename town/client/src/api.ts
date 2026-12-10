@@ -87,8 +87,11 @@ export async function fetchMarket(): Promise<Offer[]> {
 /** 物品显示名，作物类带 emoji */
 export function itemLabel(id: string): string {
   const crop = id.startsWith('seed:') || id.startsWith('crop:') ? CROPS[id.slice(id.indexOf(':') + 1)] : undefined;
-  return `${crop ? crop.emoji + ' ' : ''}${ITEM_NAMES[id] ?? id}`;
+  return `${crop ? crop.emoji + ' ' : id === 'coin' ? '🪙 ' : ''}${ITEM_NAMES[id] ?? id}`;
 }
+/** 收购站卖收获物（服务端裁决，返回卖完后的整个背包） */
+export const sellCrop = (item: string, qty: number) =>
+  api<{ item: string; qty: number; coins: number; inventory: Inventory }>('/api/station/sell', { method: 'POST', body: { item, qty } });
 /** 特产字段（seed:tulip 或 tulip）转显示文字 */
 export function specialtyLabel(s: string | null): string {
   if (!s) return '';

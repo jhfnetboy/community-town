@@ -190,6 +190,7 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
   if (req.method === 'POST' && path === '/api/applications') return postApplication(req, env);
   if (req.method === 'GET' && path === '/api/market') return json(await dir().market());
   if (req.method === 'POST' && path === '/api/market/offers') return postOffer(req, env);
+  if (req.method === 'POST' && path === '/api/station/sell') return postStationSell(req, env);
   if (req.method === 'POST' && path === '/api/doors') return postDoor(req, env);
 
   let match = /^\/api\/towns\/([^/]+)$/.exec(path);
@@ -302,6 +303,13 @@ async function postDoor(req: Request, env: Env): Promise<Response> {
 async function acceptDoor(req: Request, env: Env, id: string): Promise<Response> {
   const community = await requireCommunity(req, env);
   return json(await directoryStub(env).acceptDoor(id, community.id));
+}
+
+async function postStationSell(req: Request, env: Env): Promise<Response> {
+  const session = await requireUser(req, env);
+  const body = obj(await readJson(req));
+  const sold = await directoryStub(env).sell(session.uid, asString(body.item, '物品'), asQty(body.qty));
+  return json(sold);
 }
 
 async function postOffer(req: Request, env: Env): Promise<Response> {

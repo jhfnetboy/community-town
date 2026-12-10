@@ -105,6 +105,17 @@ if (plot) {
     const me2 = await api('/api/me', { token: A.token });
     const inv2 = me2.j.inventory ?? {};
     check('收获郁金香（本镇特产，产量更高）', (inv2['crop:tulip'] ?? 0) >= 4, JSON.stringify(inv2));
+    // 收购站：新手包 50 金币；卖光郁金香 → 50 + 数量×3
+    const nT = inv2['crop:tulip'] ?? 0;
+    check('新手包里有 50 金币', (inv2.coin ?? 0) === 50, JSON.stringify(inv2));
+    const sold = await api('/api/station/sell', { method: 'POST', token: A.token, body: { item: 'crop:tulip', qty: nT } });
+    check('收购站卖光郁金香', sold.status === 200 && sold.j.coins === nT * 3 && sold.j.inventory?.coin === 50 + nT * 3 && !sold.j.inventory?.['crop:tulip'], JSON.stringify(sold.j).slice(0, 200));
+    const inv3 = (await api('/api/me', { token: A.token })).j.inventory ?? {};
+    check('卖完金币 = 50 + 数量×3，郁金香归零', inv3.coin === 50 + nT * 3 && (inv3['crop:tulip'] ?? 0) === 0, JSON.stringify(inv3));
+    const over = await api('/api/station/sell', { method: 'POST', token: A.token, body: { item: 'crop:tulip', qty: 1 } });
+    check('没有郁金香再卖 → 409', over.status === 409, `${over.status} ${JSON.stringify(over.j)}`);
+    const seed = await api('/api/station/sell', { method: 'POST', token: A.token, body: { item: 'seed:tulip', qty: 1 } });
+    check('卖种子 → 400', seed.status === 400, `${seed.status} ${JSON.stringify(seed.j)}`);
   }
 }
 

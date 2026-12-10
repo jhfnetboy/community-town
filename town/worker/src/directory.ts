@@ -7,7 +7,7 @@ import type { DirectoryRpc, TownMeta } from '../../shared/directory-api';
 import { STARTER_KIT } from '../../shared/items';
 import {
   CodedError, canonSpecialty, checkIp, checkLabel, checkMove, checkNote, checkSkin, checkSlug, checkUuid,
-  cleanPersonName, freezeOffer, grant, releaseOffer, settleOffer, takeFrom, giveTo,
+  cleanPersonName, freezeOffer, grant, releaseOffer, sellToStation, settleOffer, takeFrom, giveTo,
   type Balances, type LedgerEntry, type OfferTerms,
 } from './market';
 
@@ -37,6 +37,7 @@ export interface DirectoryApi extends DirectoryRpc {
   createOffer(uid: string, give: string, giveQty: number, want: string, wantQty: number, town: string): Promise<{ offer: OfferView; inventory: { [item: string]: number } }>;
   takeOffer(uid: string, offerId: string): Promise<{ offer: OfferView; inventory: { [item: string]: number } }>;
   cancelOffer(uid: string, offerId: string): Promise<{ offer: OfferView; inventory: { [item: string]: number } }>;
+  sell(uid: string, item: string, qty: number): Promise<{ item: string; qty: number; coins: number; inventory: { [item: string]: number } }>;
 }
 
 interface BuiltinTown { slug: string; name: string; specialty: string | null; mapUrl: string }
@@ -493,6 +494,18 @@ export class Directory extends DurableObject<Env> implements DirectoryRpc {
       if (wrote !== 1) throw new CodedError('conflict', '挂单已经结束');
       this.#applyLedger(settled.ledger);
       return { offer: offerView({ ...row, status: 'taken' }), inventory: this.#bag(buyer) };
+    });
+  }
+
+  async sell(uid: string, item: string, qty: number): Promise<{ item: string; qty: number; coins: number; inventory: { [item: string]: number } }> {
+    const id = checkUuid(uid, '用户');
+    return this.#tx(() => {
+      if (!this.#rows(`SELECT id FROM users WHERE id = ?`, id)[0]) throw new CodedError('not_found', '没有这个用户');
+      const sold = sellToStation(this.#balances([id]), id, item, qty);
+      this.#mustOk(sold);
+      this.#applyLedger(sold.ledger);
+      const coins = sold.ledger.reduce((sum, row) => sum + (row.item === 'coin' ? row.delta : 0), 0);
+      return { item, qty, coins, inventory: this.#bag(id) };
     });
   }
 
