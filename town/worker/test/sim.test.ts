@@ -114,6 +114,11 @@ describe('移动校验', () => {
     expect(dest % 20).toBeLessThan(5);
     expect(house.has(dest)).toBe(false);
     expect(wall.blocked[dest]).toBe(0);
+    // 方块也盖住了墙那一列：仍然不能从墙穿过去（#27 L3）
+    const over = new Set(house);
+    for (let r = 9; r <= 11; r++) over.add(r * 20 + 5);
+    const dest2 = nearestOpenCell(wall, over, 10 * 20 + 4);
+    expect(dest2 % 20).toBeLessThan(5);
     // 四面都是墙和方块、没有出口时返回 -1（调用方不动这个人）
     const boxed = mkMap([[0, 1], [1, 0]]);
     expect(nearestOpenCell(boxed, new Set([0]), 0)).toBe(-1);

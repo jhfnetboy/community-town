@@ -17,6 +17,8 @@ export interface DirectoryRpc {
   takeItems(uid: string, items: { [item: string]: number }, reason: string): Promise<boolean>;
   /** 一次加多种物品，写账本。空对象直接返回。 */
   giveItems(uid: string, items: { [item: string]: number }, reason: string): Promise<void>;
+  /** 某人当前的背包。 */
+  inventory(uid: string): Promise<{ [item: string]: number }>;
   /** 在线人数上报（TownRoom 在人数变化时调，用于小镇列表） */
   reportOnline(slug: string, online: number): Promise<void>;
   /**

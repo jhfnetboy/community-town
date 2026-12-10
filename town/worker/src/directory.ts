@@ -178,6 +178,11 @@ export class Directory extends DurableObject<Env> implements DirectoryRpc {
     return out;
   }
 
+  /** 某人当前的背包（TownRoom 盖 / 拆之后推给本人用）。 */
+  async inventory(uid: string): Promise<{ [item: string]: number }> {
+    return this.#bag(checkUuid(uid, '用户'));
+  }
+
   #bag(uid: string): { [item: string]: number } {
     return { ...(this.#balances([uid])[uid] ?? {}) };
   }
