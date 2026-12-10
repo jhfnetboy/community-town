@@ -1,6 +1,6 @@
 // 背包和集市的纯逻辑。不碰 SQLite：Directory 在 transactionSync 里读出余额、调用这里、再按账本落库。
 // 这些函数都不修改入参。数量不够时返回 ok:false，不产生账本；入参不合法则抛带 code 的 CodedError。
-import { CROPS, MATERIALS, isItem, seedOf, sellPriceOf } from '../../shared/items';
+import { CROPS, MATERIALS, SEED_PRICE, isItem, seedOf, sellPriceOf } from '../../shared/items';
 
 /** 跨 RPC 时自定义字段会丢，所以把 code 写进 name，并放进 message 的 [code] 前缀。 */
 export class CodedError extends Error {
@@ -255,15 +255,18 @@ export function sellToStation(bal: Balances, uid: string, item: string, qty: num
 }
 
 /**
- * 收购站买建材：扣 unitPrice×qty 金币，加 qty 个建材。两条账的原因都是 mat（Directory 落库前换成带小镇的原因）。
- * 不是建材、单价不是正整数、或数量不在 1..99，抛 bad_request。金币不够则 ok:false，入参不动。
+ * 收购站买建材或已知种子：扣 unitPrice×qty 金币，加 qty 个该物品。
+ * 两条账的原因都是 mat（Directory 落库前换成带小镇的原因：建材 mat:、种子 seed:）。
+ * 收购站不卖的物品、单价不是正整数、或数量不在 1..99，抛 bad_request。金币不够则 ok:false，入参不动。
  */
 export function buyFromStation(bal: Balances, uid: string, item: string, qty: number, unitPrice: number): Result {
   if (typeof uid !== 'string' || !ACTOR_RE.test(uid)) throw new CodedError('bad_request', '用户 id 不合法');
   if (typeof qty !== 'number' || !Number.isInteger(qty) || qty < 1 || qty > 99) {
     throw new CodedError('bad_request', '数量要是 1 到 99 的整数');
   }
-  if (typeof item !== 'string' || !Object.hasOwn(MATERIALS, item)) throw new CodedError('bad_request', '不是建材');
+  const soldHere = typeof item === 'string' && (Object.hasOwn(MATERIALS, item)
+    || (item.startsWith('seed:') && Object.hasOwn(SEED_PRICE, item.slice(5))));
+  if (!soldHere) throw new CodedError('bad_request', '收购站不卖这个');
   if (typeof unitPrice !== 'number' || !Number.isInteger(unitPrice) || unitPrice < 1) {
     throw new CodedError('bad_request', '单价不合法');
   }

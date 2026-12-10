@@ -43,6 +43,29 @@ export function materialPrice(item: string, townSlug: string): number | null {
   if (typeof item !== 'string' || !Object.hasOwn(MATERIALS, item)) return null;
   return MATERIAL_SPECIALTY[townSlug] === item ? MATERIAL_SPECIALTY_PRICE : MATERIAL_PRICE;
 }
+/**
+ * 收购站的种子价（金币 / 颗），按作物 id。
+ * 每颗都低于该作物的普通产量 × 收购价，种出来卖掉一定比买种子赚。
+ */
+export const SEED_PRICE: Record<string, number> = {
+  tulip: 2,
+  carrot: 3,
+  sunflower: 3,
+  strawberry: 4,
+  rose: 4,
+  pumpkin: 4,
+};
+/** 收购站卖价。建材走 materialPrice；seed:<已知作物> 走 SEED_PRICE；其余返回 null。 */
+export function stationPrice(item: string, townSlug: string): number | null {
+  if (typeof item !== 'string') return null;
+  const mat = materialPrice(item, townSlug);
+  if (mat != null) return mat;
+  if (!item.startsWith('seed:')) return null;
+  const crop = item.slice(5);
+  // 用 hasOwn：seed:constructor 这类原型名不能有价
+  if (!Object.hasOwn(SEED_PRICE, crop)) return null;
+  return SEED_PRICE[crop];
+}
 /** 收购价。只认 crop:<已知作物>，种子、肥料、石头、建材、金币都没有价。 */
 export const sellPriceOf = (item: string): number | null => {
   if (!item.startsWith('crop:')) return null;
