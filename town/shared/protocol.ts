@@ -26,6 +26,7 @@ export type ClientMsg =
   | { t: 'chat'; text: string; scope: 'town' | 'group' }
   | { t: 'sig'; to: string; data: unknown }
   | { t: 'plot'; op: 'claim' | 'plant' | 'harvest'; plot: string; item?: string }
+  | { t: 'buy'; item: string; qty: number }
   | { t: 'emote'; e: string }
   | { t: 'ping' };
 
@@ -54,7 +55,8 @@ export type Ev =
   | { k: 'p'; plot: PlotState }
   | { k: 'x'; x: number; y: number }
   | { k: 'em'; id: string; e: string }
-  | { k: 'n'; text: string };
+  | { k: 'n'; text: string }
+  | { k: 'bag'; inventory: { [item: string]: number } };
 
 export type ServerMsg =
   | { t: 'welcome'; you: PlayerInfo; slug: string; mapUrl: string; spawn: { x: number; y: number; d: Dir }; plots: PlotState[]; online: number }

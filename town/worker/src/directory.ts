@@ -4,10 +4,10 @@ import { DurableObject } from 'cloudflare:workers';
 import { sha256Hex } from './auth';
 import type { Env } from './env';
 import type { DirectoryRpc, TownMeta } from '../../shared/directory-api';
-import { STARTER_KIT } from '../../shared/items';
+import { STARTER_KIT, materialPrice } from '../../shared/items';
 import {
-  CodedError, canonSpecialty, checkIp, checkLabel, checkMove, checkNote, checkSkin, checkSlug, checkUuid,
-  cleanPersonName, freezeOffer, grant, guestRateExempt, rateStep, releaseOffer, sellToStation, settleOffer, takeFrom, giveTo,
+  CodedError, buyFromStation, canonSpecialty, checkIp, checkLabel, checkMove, checkNote, checkSkin, checkSlug, checkUuid,
+  cleanPersonName, freezeOffer, grant, guestRateExempt, ledgerReason, rateStep, releaseOffer, sellToStation, settleOffer, takeFrom, giveTo,
   type Balances, type LedgerEntry, type OfferTerms,
 } from './market';
 
@@ -509,6 +509,21 @@ export class Directory extends DurableObject<Env> implements DirectoryRpc {
       this.#applyLedger(sold.ledger);
       const coins = sold.ledger.reduce((sum, row) => sum + (row.item === 'coin' ? row.delta : 0), 0);
       return { item, qty, coins, inventory: this.#bag(id) };
+    });
+  }
+
+  async buyMaterial(uid: string, item: string, qty: number, townSlug: string): Promise<{ item: string; qty: number; coins: number; inventory: { [item: string]: number } }> {
+    const id = checkUuid(uid, '用户');
+    if (typeof townSlug !== 'string') throw new CodedError('bad_request', '小镇代号不合法');
+    const price = materialPrice(item, townSlug);
+    if (price == null) throw new CodedError('bad_request', '不是建材');
+    const reason = ledgerReason('mat', townSlug, item);
+    return this.#tx(() => {
+      if (!this.#rows(`SELECT id FROM users WHERE id = ?`, id)[0]) throw new CodedError('not_found', '没有这个用户');
+      const bought = buyFromStation(this.#balances([id]), id, item, qty, price);
+      this.#mustOk(bought);
+      this.#applyLedger(bought.ledger.map((row) => ({ ...row, reason })));
+      return { item, qty, coins: price * qty, inventory: this.#bag(id) };
     });
   }
 

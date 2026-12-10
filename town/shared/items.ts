@@ -1,5 +1,5 @@
 // 物品与作物表。前后端共用；服务端以此裁决，客户端只用来显示。
-// 物品 id：seed:<作物> 种子、crop:<作物> 收获物、stone:<种类>、fertilizer。
+// 物品 id：seed:<作物> 种子、crop:<作物> 收获物、stone:<种类>、mat:<建材>、fertilizer。
 
 export interface Crop { id: string; name: string; emoji: string; growMs: number; yield: number; specialtyYield: number; sellPrice: number }
 
@@ -12,13 +12,38 @@ export const CROPS: Record<string, Crop> = {
   pumpkin:    { id: 'pumpkin',    name: '南瓜',   emoji: '🎃', growMs: 10 * 60_000, yield: 1, specialtyYield: 3, sellPrice: 12 },
 };
 
+export interface Material { id: string; emoji: string }
+
+/** 建材。收购站不收，也不能拿来买地；集市能交易，因为 id 在 ITEM_NAMES 里。 */
+export const MATERIALS: Record<string, Material> = {
+  'mat:stone': { id: 'mat:stone', emoji: '🪨' },
+  'mat:wood': { id: 'mat:wood', emoji: '🪵' },
+  'mat:paper': { id: 'mat:paper', emoji: '📦' },
+};
+/** 收购站标价。特产镇对自家那一种减半。 */
+export const MATERIAL_PRICE = 8;
+export const MATERIAL_SPECIALTY_PRICE = 4;
+/** 小镇 slug → 该镇便宜的建材。不在表里的社区小镇按原价。 */
+export const MATERIAL_SPECIALTY: Record<string, string> = {
+  'little-town': 'mat:stone',
+  'pixel-island': 'mat:wood',
+  'paper-island': 'mat:paper',
+};
+
 export const ITEM_NAMES: Record<string, string> = {
   coin: '金币', fertilizer: '肥料', 'stone:granite': '花岗岩', 'stone:marble': '大理石', 'stone:jade': '玉石',
+  'mat:stone': '石头', 'mat:wood': '木头', 'mat:paper': '纸砖',
   ...Object.fromEntries(Object.values(CROPS).flatMap((c) => [[`seed:${c.id}`, `${c.name}种子`], [`crop:${c.id}`, c.name]])),
 };
 export const isItem = (id: string) => id in ITEM_NAMES;
 export const seedOf = (item: string) => (item.startsWith('seed:') && CROPS[item.slice(5)] ? item.slice(5) : null);
-/** 收购价。只认 crop:<已知作物>，种子、肥料、石头、金币都没有价。 */
+/** 不是建材返回 null；是该镇特产返回特价，否则原价。 */
+export function materialPrice(item: string, townSlug: string): number | null {
+  // 用 hasOwn：`in` 会把 constructor、toString 这类原型属性也当成建材
+  if (typeof item !== 'string' || !Object.hasOwn(MATERIALS, item)) return null;
+  return MATERIAL_SPECIALTY[townSlug] === item ? MATERIAL_SPECIALTY_PRICE : MATERIAL_PRICE;
+}
+/** 收购价。只认 crop:<已知作物>，种子、肥料、石头、建材、金币都没有价。 */
 export const sellPriceOf = (item: string): number | null => {
   if (!item.startsWith('crop:')) return null;
   return CROPS[item.slice(5)]?.sellPrice ?? null;
