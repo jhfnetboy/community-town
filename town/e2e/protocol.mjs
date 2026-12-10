@@ -82,16 +82,39 @@ check('瞬移被服务端纠正', !!(await A.waitFor((e) => e.k === 'x')));
 const corr = A.events.filter((e) => e.k === 'x').at(-1); if (corr) A.pos = { x: corr.x, y: corr.y, d: 0 };
 
 if (WRITES) {
-// 菜地：走到最近的空地块，认领、播种
+// 菜地：走到最近的空地块，用金币买下、播种
 const map = await loadMap('little-town');
-const plots = wa.plots.filter((p) => p.kind === 'garden' && !p.owner).sort((p, q) => Math.hypot(p.x - A.pos.x, p.y - A.pos.y) - Math.hypot(q.x - A.pos.x, q.y - A.pos.y));
-let plot = null;
-for (const p of plots.slice(0, 6)) { if (await A.walkTo(map, p.x + p.w / 2, p.y + p.h / 2)) { plot = p; break; } }
+const reach = async (pred) => {
+  const list = wa.plots.filter(pred).sort((p, q) => Math.hypot(p.x - A.pos.x, p.y - A.pos.y) - Math.hypot(q.x - A.pos.x, q.y - A.pos.y));
+  for (const p of list.slice(0, 6)) if (await A.walkTo(map, p.x + p.w / 2, p.y + p.h / 2)) return p;
+  return null;
+};
+const plot = await reach((p) => p.kind === 'garden' && !p.owner);
 check('走到地块', !!plot, plot ? plot.id : '没有走得到的地块');
 if (plot) {
+  const inv0 = (await api('/api/me', { token: A.token })).j.inventory ?? {};
   A.send({ t: 'plot', op: 'claim', plot: plot.id });
   const claimed = await A.waitFor((e) => e.k === 'p' && e.plot.id === plot.id && e.plot.owner === A.user.id);
-  check('认领地块', !!claimed, A.events.filter((e) => e.k === 'n').map((e) => e.text).join(' / '));
+  const inv1 = (await api('/api/me', { token: A.token })).j.inventory ?? {};
+  check('买下菜地', !!claimed && inv1.coin === (inv0.coin ?? 0) - 30, `金币 ${inv0.coin} → ${inv1.coin} ${A.events.filter((e) => e.k === 'n').map((e) => e.text).join(' / ')}`);
+  const plot2 = await reach((p) => p.kind === 'garden' && !p.owner && p.id !== plot.id);
+  if (plot2) {
+    const from = A.events.length;
+    A.send({ t: 'plot', op: 'claim', plot: plot2.id });
+    const note = await A.waitFor((e) => e.k === 'n' && A.events.indexOf(e) >= from);
+    const stole = A.events.slice(from).some((e) => e.k === 'p' && e.plot.id === plot2.id && e.plot.owner);
+    check('再买第二块菜地被拒', !!note && note.text.includes('只能有一块菜地') && !stole, note ? note.text : '没有通知');
+  } else check('再买第二块菜地被拒', false, '走不到第二块菜地');
+  // 新手 50 金币，买完菜地剩 20，不够 100 的建房地
+  const lot = await reach((p) => p.kind === 'lot' && !p.owner);
+  if (lot) {
+    const from = A.events.length;
+    A.send({ t: 'plot', op: 'claim', plot: lot.id });
+    const note = await A.waitFor((e) => e.k === 'n' && A.events.indexOf(e) >= from);
+    const stole = A.events.slice(from).some((e) => e.k === 'p' && e.plot.id === lot.id && e.plot.owner);
+    check('金币不够买建房地', !!note && note.text.includes('金币不够') && !stole, note ? note.text : '没有通知');
+  }
+  if (!(await A.walkTo(map, plot.x + plot.w / 2, plot.y + plot.h / 2))) check('回到菜地', false, plot.id);
   A.send({ t: 'plot', op: 'plant', plot: plot.id, item: 'seed:tulip' });
   const planted = await A.waitFor((e) => e.k === 'p' && e.plot.id === plot.id && e.plot.crop === 'tulip');
   check('播种郁金香', !!planted);
@@ -105,13 +128,13 @@ if (plot) {
     const me2 = await api('/api/me', { token: A.token });
     const inv2 = me2.j.inventory ?? {};
     check('收获郁金香（本镇特产，产量更高）', (inv2['crop:tulip'] ?? 0) >= 4, JSON.stringify(inv2));
-    // 收购站：新手包 50 金币；卖光郁金香 → 50 + 数量×3
+    // 收购站：买菜地花了 30，剩 20 金币；卖光郁金香 → 20 + 数量×3
     const nT = inv2['crop:tulip'] ?? 0;
-    check('新手包里有 50 金币', (inv2.coin ?? 0) === 50, JSON.stringify(inv2));
+    check('买菜地后剩 20 金币', (inv2.coin ?? 0) === 20, JSON.stringify(inv2));
     const sold = await api('/api/station/sell', { method: 'POST', token: A.token, body: { item: 'crop:tulip', qty: nT } });
-    check('收购站卖光郁金香', sold.status === 200 && sold.j.coins === nT * 3 && sold.j.inventory?.coin === 50 + nT * 3 && !sold.j.inventory?.['crop:tulip'], JSON.stringify(sold.j).slice(0, 200));
+    check('收购站卖光郁金香', sold.status === 200 && sold.j.coins === nT * 3 && sold.j.inventory?.coin === 20 + nT * 3 && !sold.j.inventory?.['crop:tulip'], JSON.stringify(sold.j).slice(0, 200));
     const inv3 = (await api('/api/me', { token: A.token })).j.inventory ?? {};
-    check('卖完金币 = 50 + 数量×3，郁金香归零', inv3.coin === 50 + nT * 3 && (inv3['crop:tulip'] ?? 0) === 0, JSON.stringify(inv3));
+    check('卖完金币 = 20 + 数量×3，郁金香归零', inv3.coin === 20 + nT * 3 && (inv3['crop:tulip'] ?? 0) === 0, JSON.stringify(inv3));
     const over = await api('/api/station/sell', { method: 'POST', token: A.token, body: { item: 'crop:tulip', qty: 1 } });
     check('没有郁金香再卖 → 409', over.status === 409, `${over.status} ${JSON.stringify(over.j)}`);
     const seed = await api('/api/station/sell', { method: 'POST', token: A.token, body: { item: 'seed:tulip', qty: 1 } });

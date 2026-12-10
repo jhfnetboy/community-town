@@ -34,7 +34,7 @@ export interface PlotState {
   id: string;
   /** 地块矩形，像素 */
   x: number; y: number; w: number; h: number;
-  kind: 'garden' | 'shop';
+  kind: 'garden' | 'lot' | 'shop';
   owner: string | null;        // 用户 id
   ownerName: string | null;
   crop: string | null;         // 作物 id，例如 'tulip'

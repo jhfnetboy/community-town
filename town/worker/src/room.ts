@@ -9,7 +9,7 @@ import {
   type ClientMsg, type Dir, type Ev, type PlotState, type ServerMsg,
 } from '../../shared/protocol';
 import { cellAt, cellCenter, parseTmj, type ParsedMap, type Tmj } from '../../shared/tmj';
-import { CROPS, seedOf } from '../../shared/items';
+import { CROPS, plotCost, seedOf } from '../../shared/items';
 import {
   GroupSim, RateLimiter, defaultViewport, diffVisible, newMoveState, sameSet, validateMove, zoneOf, zonesOfViewport,
   type GroupDelta, type MoveState,
@@ -50,8 +50,10 @@ export class TownRoom extends DurableObject<Env> {
   private mapUrl = '';
   private specialty: string | null = null;
   private slug = '';
-  /** 正在做异步操作（扣种子/发收获物）的地块，防止并发重入 */
+  /** 正在做异步操作（买地/扣种子/发收获物）的地块，防止并发重入 */
   private busyPlots = new Set<string>();
+  /** 正在买地的用户。同一人同时只能买一块，否则并发两笔会绕过「每人一块」 */
+  private busyUsers = new Set<string>();
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -343,7 +345,7 @@ export class TownRoom extends DurableObject<Env> {
     for (const q of this.conns.values()) if (q !== c && q.visible.has(c.info.id)) this.push(q, ev);
   }
 
-  // ───────────── 菜地 ─────────────
+  // ───────────── 地块（菜地 / 建房地） ─────────────
 
   private plotRows(): Map<string, PlotRow> {
     const out = new Map<string, PlotRow>();
@@ -400,7 +402,6 @@ export class TownRoom extends DurableObject<Env> {
     if (!c.plotLimit.allow(Date.now())) { this.push(c, { k: 'n', text: '操作太频繁' }); return; }
     const def = this.map!.plots.find((p) => p.id === id);
     if (!def) return;
-    if (def.kind !== 'garden') { this.push(c, { k: 'n', text: '这块地不能种东西' }); return; }
     if (!this.nearPlot(c, id)) { this.push(c, { k: 'n', text: '离这块地太远了' }); return; }
     if (this.busyPlots.has(id)) { this.push(c, { k: 'n', text: '这块地正忙，请稍后再试' }); return; }
     const sql = this.ctx.storage.sql;
@@ -408,18 +409,48 @@ export class TownRoom extends DurableObject<Env> {
     const uid = c.info.uid;
 
     if (op === 'claim') {
+      if (def.kind === 'shop') { this.push(c, { k: 'n', text: '这块地不卖' }); return; }
       if (row?.owner) { this.push(c, { k: 'n', text: '这块地已经有主人了' }); return; }
-      const mine = sql.exec<{ n: number }>('SELECT COUNT(*) AS n FROM plots WHERE owner = ?', uid).one().n;
-      if (mine >= 1) { this.push(c, { k: 'n', text: '每人在这个小镇只能认领一块地' }); return; }
-      sql.exec(
-        `INSERT INTO plots (id, owner, owner_name, crop, planted_at, ready_at) VALUES (?, ?, ?, NULL, NULL, NULL)
-         ON CONFLICT(id) DO UPDATE SET owner = excluded.owner, owner_name = excluded.owner_name, crop = NULL, planted_at = NULL, ready_at = NULL`,
-        id, uid, c.info.name,
-      );
-      this.broadcastPlot(id);
+      if (this.busyUsers.has(uid)) { this.push(c, { k: 'n', text: '正在买地，请稍后再试' }); return; }
+      const kind = def.kind;
+      const label = kind === 'lot' ? '建房地' : '菜地';
+      this.busyPlots.add(id);
+      this.busyUsers.add(uid);
+      try {
+        const owned = sql.exec<{ id: string }>('SELECT id FROM plots WHERE owner = ?', uid).toArray();
+        if (owned.some((r) => this.map!.plots.find((p) => p.id === r.id)?.kind === kind)) {
+          this.push(c, { k: 'n', text: `每人在这个小镇只能有一块${label}` });
+          return;
+        }
+        // 不给 item、或给 coin，都用金币；作物要带 crop:<id>
+        const pay = m.item === undefined || m.item === 'coin' ? 'coin' : typeof m.item === 'string' ? m.item : '';
+        const cost = plotCost(kind, pay);
+        if (!cost) { this.push(c, { k: 'n', text: '不能用这个付款' }); return; }
+        const dir = directoryOf(this.env);
+        const ok = await dir.take(uid, cost.item, cost.qty, `buy:${this.slug}:${id}`);
+        if (!ok) { this.push(c, { k: 'n', text: cost.item === 'coin' ? '金币不够' : '作物不够' }); return; }
+        try {
+          sql.exec(
+            `INSERT INTO plots (id, owner, owner_name, crop, planted_at, ready_at) VALUES (?, ?, ?, NULL, NULL, NULL)
+             ON CONFLICT(id) DO UPDATE SET owner = excluded.owner, owner_name = excluded.owner_name, crop = NULL, planted_at = NULL, ready_at = NULL`,
+            id, uid, c.info.name,
+          );
+        } catch (e) {
+          await dir.give(uid, cost.item, cost.qty, `buy-refund:${this.slug}:${id}`).catch(() => {});
+          throw e;
+        }
+        this.broadcastPlot(id);
+        this.push(c, { k: 'n', text: `买下了这块${label}` });
+      } catch {
+        this.push(c, { k: 'n', text: '购买失败，请稍后再试' });
+      } finally {
+        this.busyPlots.delete(id);
+        this.busyUsers.delete(uid);
+      }
       return;
     }
 
+    if (def.kind !== 'garden') { this.push(c, { k: 'n', text: '建房地不能种菜' }); return; }
     if (!row || row.owner !== uid) { this.push(c, { k: 'n', text: '这不是你的地' }); return; }
 
     if (op === 'plant') {

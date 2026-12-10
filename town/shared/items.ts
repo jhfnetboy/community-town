@@ -23,6 +23,20 @@ export const sellPriceOf = (item: string): number | null => {
   if (!item.startsWith('crop:')) return null;
   return CROPS[item.slice(5)]?.sellPrice ?? null;
 };
+/** 买地的标价（金币）。商店不卖。 */
+export const PLOT_PRICE = { garden: 30, lot: 100 } as const;
+/**
+ * 买一块地要付多少。kind 不是菜地/建房地 → null。
+ * pay 为 coin → 标价那么多金币；pay 为有收购价的 crop:* → 向上取整的个数；别的付款不行。
+ */
+export function plotCost(kind: string, pay: string): { item: string; qty: number } | null {
+  if (kind !== 'garden' && kind !== 'lot') return null;
+  const price = PLOT_PRICE[kind];
+  if (pay === 'coin') return { item: 'coin', qty: price };
+  const sell = sellPriceOf(pay);
+  if (sell == null || sell <= 0) return null;
+  return { item: pay, qty: Math.ceil(price / sell) };
+}
 /** 新用户的新手包。只在首次建号时发，老用户不补。 */
 export const STARTER_KIT: Record<string, number> = { 'seed:tulip': 3, 'seed:carrot': 3, fertilizer: 1, coin: 50 };
 /** 作物的生长阶段 0..3（3 = 成熟） */
