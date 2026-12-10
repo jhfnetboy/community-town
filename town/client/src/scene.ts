@@ -13,6 +13,7 @@ import { skinHex, skinUrl } from './skins';
 import type { LiveLayer } from './live/layer';
 import { PlotOverlay } from './live/plots';
 import { plotLabel } from './plotlabel';
+import { t } from './i18n';
 import { LC_SIZE, faceToWorld, pxToWorld, screenDirToPx, worldToCell } from './live/mapping';
 
 export interface SceneHost {
@@ -329,17 +330,17 @@ export class TownScene extends Phaser.Scene {
       if (!r.ok) throw new Error(String(r.status));
       json = (await r.json()) as Tmj;
       parsed = parseTmj(json);
-    } catch (e) { this.host.notice(`地图加载失败：${e instanceof Error ? e.message : String(e)}`); return; }
+    } catch (e) { this.host.notice(t('scene.mapFail', { msg: e instanceof Error ? e.message : String(e) })); return; }
     if (gen !== this.loadGen) return;
     const lv = parsed.props.liveView;
     this.host.liveAvailable(typeof lv === 'string' && lv ? new URL(lv, location.href).pathname : null);
 
     const base = new URL(init.mapUrl, location.href);
     const sets = json.tilesets.map((ts) => ({ ts, name: String(ts.name ?? ''), url: typeof ts.image === 'string' ? new URL(ts.image, base).href : '' }));
-    if (sets.some((s) => !s.url)) { this.host.notice('地图使用了外部图块集，暂不支持'); return; }
+    if (sets.some((s) => !s.url)) { this.host.notice(t('scene.extTiles')); return; }
     const oks = await Promise.all(sets.map((s) => this.loadImage(`ts:${s.url}`, s.url)));
     if (gen !== this.loadGen) return;
-    if (oks.some((x) => !x)) { this.host.notice('图块集图片加载失败'); return; }
+    if (oks.some((x) => !x)) { this.host.notice(t('scene.tilesFail')); return; }
 
     const tmjKey = `tmj:${init.mapUrl}`;
     if (this.cache.tilemap.exists(tmjKey)) this.cache.tilemap.remove(tmjKey);

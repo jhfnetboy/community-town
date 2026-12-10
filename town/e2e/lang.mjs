@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// 界面语言：没选过默认英文；首页能切换；选择记在 localStorage（ct.lang），刷新后还在。
+// 界面语言：没选过默认英文；首页和顶栏都能切换；选择记在 localStorage（ct.lang），刷新后还在。
 // 跑法：node e2e/lang.mjs [--base http://127.0.0.1:8787]   只读，不改任何数据（会建一个游客）。
 // 需要 playwright（用 experiments/papercraft/island-bake 里装的那份）。
 import path from 'node:path';
@@ -31,6 +31,17 @@ try {
   await page.reload(); await page.waitForSelector('h1');
   check('刷新后仍是泰文', (await page.locator('h1').innerText()).includes('เมืองชุมชน'));
 
+  // 进小镇（2D）：顶栏跟随泰文；在顶栏切到中文
+  const s = await (await fetch(`${BASE}/api/session`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: '语言测试', skin: 'a' }) })).json();
+  await page.evaluate((v) => { localStorage.setItem('ct.session', v); localStorage.setItem('ct.view', '2d'); }, JSON.stringify({ token: s.token, user: s.user }));
+  await page.goto(`${BASE}/t/pixel-island`);
+  await page.waitForSelector('.topbar');
+  const bagText = () => page.locator('.topbar button', { hasText: '🎒' }).first().innerText();
+  check('小镇顶栏是泰文', (await bagText()).includes('กระเป๋า'), await bagText());
+  await Promise.all([page.waitForEvent('load'), page.locator('.topbar select.lang-select').selectOption('zh')]);
+  await page.waitForSelector('.topbar');
+  check('顶栏切到中文后按钮是中文', (await bagText()).includes('背包'), await bagText());
+  check('<html lang> 是 zh', (await page.evaluate(() => document.documentElement.lang)).startsWith('zh'));
   await ctx.close();
 
   // 非法值回落英文
