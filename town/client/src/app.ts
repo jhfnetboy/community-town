@@ -11,6 +11,8 @@ import { NearbyPanel } from './rtc';
 import { ChatPanel, PlotPanel, TopBar, openBag, openMarket } from './panels';
 import { TownScene, type SceneHost } from './scene';
 import { isTyping } from './dom';
+import { LiveLayer } from './live/layer';
+import { hasWebGL, loadLiveData, loadTownView, saveMode, savedMode } from './live/loader';
 
 export interface GameOpts { slug: string; entry: string | null; offline: boolean; session: Stored | null }
 
@@ -30,6 +32,13 @@ export class GameApp implements SceneHost {
   private nearby: NearbyPanel;
   private inGroup = false;
   private sceneReady: (() => void) | null = null;
+  // 3D 视图：当前小镇的 live.json 地址、已建好的层、异步加载的代数（用来丢弃过期的加载）
+  private liveUrl: string | null = null;
+  private layer: LiveLayer | null = null;
+  private layerUrl: string | null = null;
+  private liveGen = 0;
+  private liveHost = h('div', { id: 'live-host' });
+  private rotBtns: HTMLElement[] = [];
 
   constructor(private root: HTMLElement, private opts: GameOpts) {
     this.slug = opts.slug;
@@ -57,7 +66,14 @@ export class GameApp implements SceneHost {
     const gameDiv = h('div', { id: 'game' });
     const zoomBox = h('div', { class: 'zoom' },
       zoomBtn('放大', '+', () => this.zoom(1.25)), zoomBtn('缩小', '−', () => this.zoom(0.8)));
-    add(root, gameDiv, this.top.el, this.chat.el, this.nearby.el, this.banner, this.hint, zoomBox);
+    // 旋转按钮只在 3D 下出现
+    this.rotBtns = [
+      zoomBtn('向左转 45°', '⟲', () => this.layer?.rotate(-1)),
+      zoomBtn('向右转 45°', '⟳', () => this.layer?.rotate(1)),
+    ];
+    for (const b of this.rotBtns) b.classList.add('hide');
+    add(zoomBox, ...this.rotBtns);
+    add(root, gameDiv, this.liveHost, this.top.el, this.chat.el, this.nearby.el, this.banner, this.hint, zoomBox);
     this.hint.addEventListener('click', () => this.scene?.interact());
 
     const ready = new Promise<void>((res) => { this.sceneReady = res; });
@@ -81,6 +97,13 @@ export class GameApp implements SceneHost {
 
   // ───── SceneHost ─────
   ready(): void { this.sceneReady?.(); }
+  liveAvailable(url: string | null): void {
+    this.liveUrl = url;
+    if (!url) { this.disable3D(); return; }
+    // 小城镇默认 3D；用户选过 2D、本次会话里 3D 已经失败过（不支持 WebGL / 太卡）就留在 2D
+    if (savedMode() !== '2d' && !this.liveFailed()) void this.enable3D(url);
+    else this.refreshLiveUi();
+  }
   send(m: ClientMsg): void { this.net.send(m); }
   typing(): boolean { return isTyping(); }
   notice(text: string): void { toast(text); }
@@ -103,6 +126,58 @@ export class GameApp implements SceneHost {
   }
 
   // ───── 流程 ─────
+  // ───── 3D 视图 ─────
+  private liveFailed(): boolean { try { return sessionStorage.getItem('ct.live.fail') === '1'; } catch { return false; } }
+  private setLiveFailed(v: boolean): void { try { if (v) sessionStorage.setItem('ct.live.fail', '1'); else sessionStorage.removeItem('ct.live.fail'); } catch { /* 存不了就算了 */ } }
+
+  private refreshLiveUi(): void {
+    this.top.setViewToggle(this.liveUrl ? (this.layer ? '3d' : '2d') : null, (m) => this.pickMode(m));
+    for (const b of this.rotBtns) b.classList.toggle('hide', !this.layer);
+  }
+
+  private pickMode(m: '2d' | '3d'): void {
+    saveMode(m);
+    if (m === '2d') { this.disable3D(); return; }
+    this.setLiveFailed(false);
+    if (this.liveUrl) void this.enable3D(this.liveUrl, true);
+  }
+
+  private async enable3D(url: string, explicit = false): Promise<void> {
+    if (this.layer && this.layerUrl === url) { this.refreshLiveUi(); return; }
+    const gen = ++this.liveGen;
+    try {
+      if (!hasWebGL()) throw new Error('这台设备不支持 WebGL');
+      const [data, mod] = await Promise.all([loadLiveData(url), loadTownView()]);
+      if (gen !== this.liveGen || !this.scene) return; // 期间用户切了 2D 或换了小镇
+      this.dropLayer();
+      const layer = new LiveLayer(this.liveHost, data, mod, {
+        onTap: (x, y) => this.scene?.liveClick(x, y),
+        onSlow: (fps) => { this.setLiveFailed(true); this.disable3D(); toast(`画面太卡（${Math.round(fps)} 帧/秒），已切回 2D`); },
+      });
+      this.layer = layer; this.layerUrl = url;
+      this.scene.setLive(layer);
+    } catch (e) {
+      if (gen !== this.liveGen) return;
+      this.setLiveFailed(true);
+      toast(`${explicit ? '' : '3D 视图不可用，用 2D 玩：'}${e instanceof Error ? e.message : String(e)}`);
+    }
+    this.refreshLiveUi();
+  }
+
+  private dropLayer(): void {
+    const l = this.layer;
+    this.layer = null; this.layerUrl = null;
+    if (!l) return;
+    this.scene?.setLive(null); // 先让场景放手，再销毁层
+    l.destroy();
+  }
+
+  private disable3D(): void {
+    this.liveGen++;
+    this.dropLayer();
+    this.refreshLiveUi();
+  }
+
   private setBanner(text: string | null, retry = false): void {
     this.banner.classList.toggle('hide', !text);
     this.banner.textContent = text ?? '';

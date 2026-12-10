@@ -10,6 +10,9 @@ import { CROPS, stageOf } from '../../shared/items';
 import { resolveExit, type ExitTarget } from '../../shared/exits';
 import { findPath } from './path';
 import { skinHex, skinUrl } from './skins';
+import type { LiveLayer } from './live/layer';
+import { PlotOverlay } from './live/plots';
+import { LC_SIZE, faceToWorld, pxToWorld, screenDirToPx, worldToCell } from './live/mapping';
 
 export interface SceneHost {
   send(m: ClientMsg): void;
@@ -23,6 +26,8 @@ export interface SceneHost {
   notice(text: string): void;
   focusChat(): void;
   ready(): void;
+  /** 地图加载后告诉宿主：这个小镇有没有 3D 视图（tmj 的 liveView 属性，没有传 null） */
+  liveAvailable(url: string | null): void;
 }
 
 export interface TownInit { slug: string; mapUrl: string; you: PlayerInfo; spawn: { x: number; y: number; d: Dir }; plots: PlotState[] }
@@ -190,6 +195,13 @@ export class TownScene extends Phaser.Scene {
   private lastStageAt = 0;
   private hintPlot: string | null = null;
   private lastHintAt = 0;
+  // 3D 视图（Little City）。有它时 Phaser 画布被盖住，画面由它负责；位置、移动、碰撞、联网仍是本场景的 2D 逻辑。
+  private live: LiveLayer | null = null;
+  private plotOverlay: PlotOverlay | null = null;
+  private liveIds = new Set<string>();
+  private pings: { pos: [number, number, number]; t0: number }[] = [];
+  /** 自己最近一次移动的 2D 方向（单位向量），3D 下用来选行走图的朝向 */
+  private meFace: [number, number] | null = null;
 
   constructor() {
     super('town');
@@ -197,9 +209,18 @@ export class TownScene extends Phaser.Scene {
     (window as unknown as { __town?: unknown }).__town = {
       state: () => this.world && {
         slug: this.world.slug, zoom: this.zoomLevel, me: { x: this.world.me.x, y: this.world.me.y },
+        mode: this.live ? '3d' : '2d', live: this.live ? this.live.handle.getCamera() : null, fps: this.live?.lastFps ?? null,
         others: [...this.world.others.values()].map((a) => ({ id: a.info.id, name: a.info.name, x: a.x, y: a.y })),
       },
-      toScreen: (x: number, y: number) => { const c = this.cameras.main; return { x: (x - c.worldView.x) * c.zoom, y: (y - c.worldView.y) * c.zoom }; },
+      toScreen: (x: number, y: number) => {
+        // 3D 下：(x, y) 当作地面上的 2D 像素坐标，换成 3D 画布上的屏幕位置
+        if (this.live) {
+          const p = pxToWorld(this.live.data, x, y);
+          if (!p) return { x: -9999, y: -9999 };
+          const s = this.live.handle.worldToScreen(p), r = this.live.canvas.getBoundingClientRect();
+          return { x: r.left + s[0], y: r.top + s[1] };
+        }
+        const c = this.cameras.main; return { x: (x - c.worldView.x) * c.zoom, y: (y - c.worldView.y) * c.zoom }; },
     };
   }
 
@@ -284,6 +305,9 @@ export class TownScene extends Phaser.Scene {
     this.pendingEvs = [];
     this.path = [];
     this.hintPlot = null;
+    this.live?.handle.clearActors();
+    this.liveIds.clear();
+    this.pings = [];
     if (!w) return;
     this.cameras.main.stopFollow();
     w.me.destroy();
@@ -306,6 +330,8 @@ export class TownScene extends Phaser.Scene {
       parsed = parseTmj(json);
     } catch (e) { this.host.notice(`地图加载失败：${e instanceof Error ? e.message : String(e)}`); return; }
     if (gen !== this.loadGen) return;
+    const lv = parsed.props.liveView;
+    this.host.liveAvailable(typeof lv === 'string' && lv ? new URL(lv, location.href).pathname : null);
 
     const base = new URL(init.mapUrl, location.href);
     const sets = json.tilesets.map((ts) => ({ ts, name: String(ts.name ?? ''), url: typeof ts.image === 'string' ? new URL(ts.image, base).href : '' }));
@@ -416,7 +442,7 @@ export class TownScene extends Phaser.Scene {
         case 'l': w.others.get(e.id)?.destroy(); w.others.delete(e.id); break;
         case 'x':
           w.me.place(e.x, e.y); this.path = []; this.sendState(true); break;
-        case 'em': (e.id === w.youId ? w.me : w.others.get(e.id))?.showEmote(e.e); break;
+        case 'em': (e.id === w.youId ? w.me : w.others.get(e.id))?.showEmote(e.e); this.live?.handle.emote(e.id, e.e); break;
         case 'p': {
           const v = w.plots.get(e.plot.id);
           if (v) v.update(e.plot); else w.plots.set(e.plot.id, new PlotView(this, e.plot, (s) => s.owner === w.youId));
@@ -428,7 +454,7 @@ export class TownScene extends Phaser.Scene {
     }
   }
 
-  showMyEmote(e: string): void { this.world?.me.showEmote(e); }
+  showMyEmote(e: string): void { this.world?.me.showEmote(e); if (this.world) this.live?.handle.emote(this.world.youId, e); }
   get plots(): PlotState[] { return this.world ? [...this.world.plots.values()].map((p) => p.state) : []; }
 
   /** 2 格以内的 garden 地块（脚下点到矩形的距离） */
@@ -451,6 +477,7 @@ export class TownScene extends Phaser.Scene {
   // ───── 输入 ─────
   /** 缩放：factor>1 放大。范围 0.5–3 倍。 */
   zoomBy(factor: number): void {
+    if (this.live) { this.live.zoomBy(factor); this.vpDirtyAt = this.time.now; return; }
     const z = Phaser.Math.Clamp(this.zoomLevel * factor, 0.5, 3);
     if (z === this.zoomLevel) return;
     this.zoomLevel = z;
@@ -463,17 +490,25 @@ export class TownScene extends Phaser.Scene {
     if (!w || w.frozen || this.host.typing()) return;
     if (this.time.now < this.pinchUntil || this.input.pointer1.isDown && this.input.pointer2.isDown) return;
     if (p.getDuration() > 400 || Math.hypot(p.x - p.downX, p.y - p.downY) > 10) return;
+    if (this.live) return; // 3D 下 Phaser 画布被盖住，点击由 liveClick 处理
     const wp = this.cameras.main.getWorldPoint(p.x, p.y);
+    if (!this.clickGround(w, wp.x, wp.y)) return;
+    const mk = this.add.circle(wp.x, wp.y, 8, 0xffffff, 0.6).setDepth(DEPTH_PLOT);
+    this.tweens.add({ targets: mk, alpha: 0, scale: 2, duration: 450, onComplete: () => mk.destroy() });
+  }
+
+  /** 点地面（2D 像素坐标）：点到可操作地块弹面板，否则寻路走过去。返回是否接受了这次点击（用来决定要不要画点击标记）。 */
+  private clickGround(w: World, x: number, y: number): boolean {
     // 点到附近的地块 → 弹面板
     for (const v of w.plots.values()) {
-      if (v.state.kind === 'garden' && v.contains(wp.x, wp.y)) {
+      if (v.state.kind === 'garden' && v.contains(x, y)) {
         const near = this.plotNearMe();
-        if (near && near.id === v.state.id) { this.host.openPlot(near); return; }
+        if (near && near.id === v.state.id) { this.host.openPlot(near); return false; }
       }
     }
     const m = w.parsed;
-    let target = cellAt(m, wp.x, wp.y);
-    if (target < 0) return;
+    let target = cellAt(m, x, y);
+    if (target < 0) return false;
     if (m.blocked[target] === 1) { // 点在障碍上：找最近的可走格
       const c0 = target % m.cols, r0 = Math.floor(target / m.cols);
       let best = -1, bd = Infinity;
@@ -485,16 +520,76 @@ export class TownScene extends Phaser.Scene {
         const d = dc * dc + dr * dr;
         if (d < bd) { bd = d; best = i; }
       }
-      if (best < 0) return;
+      if (best < 0) return false;
       target = best;
     }
     const from = cellAt(m, w.me.x, w.me.y + FOOT_DY);
     const cells = findPath(m, from, target);
-    if (!cells) return;
+    if (!cells) return false;
     this.path = cells.slice(1).map((i) => { const c = cellCenter(m, i); return { x: c.x, y: c.y - FOOT_DY }; });
     this.stuck = 0;
-    const mk = this.add.circle(wp.x, wp.y, 8, 0xffffff, 0.6).setDepth(DEPTH_PLOT);
-    this.tweens.add({ targets: mk, alpha: 0, scale: 2, duration: 450, onComplete: () => mk.destroy() });
+    return true;
+  }
+
+  // ───── 3D 视图 ─────
+  /** 接上（或拆掉）3D 层。拆掉前宿主应先调 setLive(null) 再销毁层。 */
+  setLive(l: LiveLayer | null): void {
+    if (this.live === l) return;
+    this.live?.handle.setDecorator(null);
+    this.live?.handle.clearActors();
+    this.live = l;
+    this.liveIds.clear();
+    this.pings = [];
+    this.plotOverlay = l ? new PlotOverlay(l.data) : null;
+    // 3D 时不再渲染 Phaser 的画面（省 GPU）；回到 2D 时恢复
+    this.cameras.main.visible = !l;
+    if (l) l.handle.setDecorator((ctx, w2s, now) => this.drawLive(ctx, w2s, now));
+    this.vpDirtyAt = this.time.now;
+  }
+
+  /** 3D 画布上的点击：屏幕点 → 地面 → 最近的 2D 格子，然后走原来的点地面逻辑（地块面板、寻路） */
+  liveClick(sx: number, sy: number): void {
+    const w = this.world, L = this.live;
+    if (!w || !L || w.frozen || this.host.typing()) return;
+    const g = L.handle.groundAt(sx, sy);
+    if (!g) return;
+    const i = worldToCell(L.data, g, 2.5);
+    if (i < 0) return;
+    const d = L.data;
+    const px = ((i % d.cols) + 0.5) * d.tile, py = (Math.floor(i / d.cols) + 0.5) * d.tile;
+    if (this.clickGround(w, px, py)) this.pings.push({ pos: g, t0: performance.now() });
+  }
+
+  /** 每帧把 2D 位置换成世界坐标交给 3D 层，相机跟着自己 */
+  private liveSync(w: World, dt: number): void {
+    const L = this.live!, h = L.handle, d = L.data;
+    const seen = new Set<string>();
+    const put = (a: Avatar, self: boolean, face: [number, number]): void => {
+      seen.add(a.info.id);
+      const pos = pxToWorld(d, a.x, a.y + FOOT_DY);
+      if (!pos) return; // 这里没有 3D 数据（海里、图外）：留在上一个位置
+      h.setActor(a.info.id, { name: a.info.name, skin: a.info.skin, self, pos, face, moving: a.m === 1 });
+    };
+    put(w.me, true, this.meFace ?? faceToWorld(w.me.d));
+    for (const a of w.others.values()) put(a, false, faceToWorld(a.d));
+    for (const id of this.liveIds) if (!seen.has(id)) h.removeActor(id);
+    this.liveIds = seen;
+    h.follow(w.youId);
+    L.frame(dt);
+  }
+
+  private drawLive(ctx: CanvasRenderingContext2D, w2s: (p: [number, number, number]) => [number, number], now: number): void {
+    const w = this.world;
+    if (!w || !this.plotOverlay) return;
+    this.plotOverlay.draw(ctx, w2s, [...w.plots.values()].map((p) => p.state), w.youId, now);
+    // 点击标记：地面上一个扩散的圈
+    const t = performance.now();
+    this.pings = this.pings.filter((p) => t - p.t0 < 450);
+    for (const p of this.pings) {
+      const k = (t - p.t0) / 450, [x, y] = w2s(p.pos);
+      ctx.strokeStyle = `rgba(255,255,255,${0.8 * (1 - k)})`; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.ellipse(x, y, 8 + 22 * k, (8 + 22 * k) * 0.55, 0, 0, Math.PI * 2); ctx.stroke();
+    }
   }
 
   // ───── 每帧 ─────
@@ -506,6 +601,7 @@ export class TownScene extends Phaser.Scene {
     this.tickLocal(w, dt, time);
     w.me.tick(time, false);
     for (const a of w.others.values()) a.tick(time, true);
+    if (this.live) this.liveSync(w, dt);
     if (time - this.lastStageAt > 1000) { this.lastStageAt = time; for (const p of w.plots.values()) p.refreshStage(); }
     if (time - this.lastHintAt > 250) {
       this.lastHintAt = time;
@@ -513,7 +609,10 @@ export class TownScene extends Phaser.Scene {
       const id = p ? `${p.id}:${p.owner}:${p.crop}:${p.readyAt}` : null;
       if (id !== this.hintPlot) { this.hintPlot = id; this.host.plotHint(p); }
     }
-    if (this.hintPlot) {
+    if (this.hintPlot && this.live) {
+      const hs = this.live.handle.headScreen(w.youId), r = this.live.canvas.getBoundingClientRect();
+      if (hs) this.host.hintAt(r.left + hs[0], r.top + hs[1]);
+    } else if (this.hintPlot) {
       const c = this.cameras.main, r = this.game.canvas.getBoundingClientRect();
       const k = r.width / Math.max(1, this.scale.width);
       this.host.hintAt(r.left + (w.me.x - c.worldView.x) * c.zoom * k, r.top + (w.me.y + w.me.headDY - c.worldView.y) * c.zoom * k);
@@ -552,9 +651,15 @@ export class TownScene extends Phaser.Scene {
       if (k.down.isDown || k.s.isDown) vy += 1;
     }
     const step = WALK_SPEED * dt;
+    let unit = false; // 3D 下方向已经是单位向量，不再对斜向做缩放
+    if (this.live && (vx || vy)) {
+      // 方向键相对屏幕：屏幕方向 → 世界方向 → 2D 像素方向（相机转过之后「上」仍是屏幕上方）
+      [vx, vy] = screenDirToPx(this.live.data, me.x, me.y + FOOT_DY, this.live.yaw, vx, vy);
+      unit = true;
+    }
     if (vx || vy) {
       this.path = [];
-      if (vx && vy) { vx *= Math.SQRT1_2; vy *= Math.SQRT1_2; }
+      if (vx && vy && !unit) { vx *= Math.SQRT1_2; vy *= Math.SQRT1_2; }
     } else if (this.path.length) {
       const wp = this.path[0]!;
       const dx = wp.x - me.x, dy = wp.y - me.y, dist = Math.hypot(dx, dy);
@@ -567,6 +672,8 @@ export class TownScene extends Phaser.Scene {
       if (!this.blockedAt(m, nx, me.y)) { me.x = nx; moved = true; }
       if (!this.blockedAt(m, me.x, ny)) { me.y = ny; moved = true; }
       if (Math.abs(vx) > Math.abs(vy)) me.d = vx < 0 ? 1 : 2; else if (vy) me.d = vy < 0 ? 3 : 0;
+      const l = Math.hypot(vx, vy);
+      if (l > 0) this.meFace = [vx / l, vy / l];
       if (this.path.length) { this.stuck = moved ? 0 : this.stuck + dt; if (this.stuck > 0.4) this.path = []; }
     }
     this.afterMove(w, time, moved);
@@ -589,6 +696,13 @@ export class TownScene extends Phaser.Scene {
   private viewport(): Viewport {
     const c = this.cameras.main, me = this.world?.me;
     if (!me) { const v = c.worldView; return [Math.round(v.x), Math.round(v.y), Math.round(v.right), Math.round(v.bottom)]; }
+    if (this.live) {
+      // 3D：按相机能看到的地面范围估一个以自己为中心的方形（再放宽 25%），转到任何角度都够用
+      const cam = this.live.handle.getCamera(), cv = this.live.canvas;
+      const halfH = LC_SIZE / 2 / cam.zoom, halfW = halfH * (cv.clientWidth / Math.max(1, cv.clientHeight));
+      const r = Math.min(1200, (this.live.data.image / LC_SIZE) * 1.25 * Math.hypot(halfW, halfH / Math.max(0.17, Math.sin((cam.pitch * Math.PI) / 180))));
+      return [Math.round(me.x - r), Math.round(me.y - r), Math.round(me.x + r), Math.round(me.y + r)];
+    }
     const hw = (c.width / c.zoom) * 0.625, hh = (c.height / c.zoom) * 0.625;
     return [Math.round(me.x - hw), Math.round(me.y - hh), Math.round(me.x + hw), Math.round(me.y + hh)];
   }

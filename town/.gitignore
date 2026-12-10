@@ -5,3 +5,4 @@ maps/*/
 !maps/README.md
 .dev.vars
 e2e/shots
+e2e/shots-live
