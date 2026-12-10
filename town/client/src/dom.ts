@@ -1,4 +1,5 @@
 // 极简 DOM 构造工具。所有文本一律走 text node，用户名、聊天内容不会被当 HTML 解析。
+import { LANGS, LANG_NAMES, getLang, setLang, t, type Lang } from './i18n';
 type Kid = Node | string | number | null | undefined | false;
 type Props = Record<string, unknown> | null;
 
@@ -36,7 +37,7 @@ export function modal(title: string, body: HTMLElement, onClose?: () => void): {
   const close = () => { del(root); onClose?.(); };
   const root = h('div', { class: 'modal-mask', onclick: (e: Event) => { if (e.target === root) close(); } },
     h('div', { class: 'modal' },
-      h('div', { class: 'modal-head' }, h('b', null, title), h('button', { class: 'icon-btn', title: '关闭', onclick: close }, '×')),
+      h('div', { class: 'modal-head' }, h('b', null, title), h('button', { class: 'icon-btn', title: t('common.close'), onclick: close }, '×')),
       body));
   add(document.body, root);
   return { close, root };
@@ -48,6 +49,14 @@ export function toast(text: string, ms = 3500): void {
   const t = h('div', { class: 'toast' }, text);
   add(toastBox, t);
   setTimeout(() => del(t), ms);
+}
+
+/** 语言下拉框：选完保存并刷新页面（最简单可靠） */
+export function langSelect(): HTMLSelectElement {
+  const sel = h('select', { class: 'lang-select', title: t('lang.title'), 'aria-label': t('lang.title') }, ...LANGS.map((l) => h('option', { value: l }, LANG_NAMES[l]))) as HTMLSelectElement;
+  sel.value = getLang();
+  sel.addEventListener('change', () => { setLang(sel.value as Lang); location.reload(); });
+  return sel;
 }
 
 export const isTyping = (): boolean => {

@@ -1,5 +1,6 @@
 // HTTP API 封装与会话存储（localStorage）。接口形状见 docs/DESIGN-town-runtime.md 第 5 节。
-import { CROPS, ITEM_NAMES } from '../../shared/items';
+import { CROPS } from '../../shared/items';
+import { hasKey, t } from './i18n';
 
 export interface User { id: string; name: string; skin: string }
 export interface Stored { token: string; user: User }
@@ -30,7 +31,7 @@ export async function api<T = unknown>(path: string, opts: { method?: string; bo
   if (!r.ok) {
     const o = (data ?? {}) as Record<string, unknown>;
     if (r.status === 401) clearSession();
-    throw new ApiError(r.status, String((typeof o.error === 'object' && o.error ? (o.error as { message?: string }).message : o.error) ?? o.msg ?? o.message ?? `请求失败（${r.status}）`));
+    throw new ApiError(r.status, String((typeof o.error === 'object' && o.error ? (o.error as { message?: string }).message : o.error) ?? o.msg ?? o.message ?? t('err.request', { status: r.status })));
   }
   return data as T;
 }
@@ -89,10 +90,19 @@ export async function fetchMarket(): Promise<Offer[]> {
     }));
 }
 
+/** 作物名（按当前语言）；不认识的 id 原样返回 */
+export function cropName(id: string): string { return hasKey(`crop.${id}`) ? t(`crop.${id}`) : id; }
+/** 物品名（不带 emoji）。seed:<作物> 用「{crop} 种子」模板，crop:<作物> 就是作物名。 */
+function itemName(id: string): string {
+  if (id.startsWith('seed:')) return t('item.seed', { crop: cropName(id.slice(5)) });
+  if (id.startsWith('crop:')) return cropName(id.slice(5));
+  const k = `item.${id.replace(':', '.')}`;
+  return hasKey(k) ? t(k) : id;
+}
 /** 物品显示名，作物类带 emoji */
 export function itemLabel(id: string): string {
   const crop = id.startsWith('seed:') || id.startsWith('crop:') ? CROPS[id.slice(id.indexOf(':') + 1)] : undefined;
-  return `${crop ? crop.emoji + ' ' : id === 'coin' ? '🪙 ' : ''}${ITEM_NAMES[id] ?? id}`;
+  return `${crop ? crop.emoji + ' ' : id === 'coin' ? '🪙 ' : ''}${itemName(id)}`;
 }
 /** 收购站卖收获物（服务端裁决，返回卖完后的整个背包） */
 export const sellCrop = (item: string, qty: number) =>
@@ -101,5 +111,5 @@ export const sellCrop = (item: string, qty: number) =>
 export function specialtyLabel(s: string | null): string {
   if (!s) return '';
   const c = CROPS[s.replace(/^(seed|crop):/, '')];
-  return c ? `${c.emoji} ${c.name}` : s;
+  return c ? `${c.emoji} ${cropName(c.id)}` : s;
 }

@@ -5,7 +5,9 @@ import { loadSession } from './api';
 import { h, modal, add, del } from './dom';
 import { GameApp } from './app';
 import { loginForm, renderHome } from './home';
+import { applyDocLang, t } from './i18n';
 
+applyDocLang();
 const root = document.getElementById('app')!;
 const q = new URLSearchParams(location.search);
 const m = location.pathname.match(/^\/t\/([^/]+)\/?$/);
@@ -21,10 +23,10 @@ if (q.get('offline') === '1') {
 } else if (m) {
   const slug = decodeURIComponent(m[1]!);
   if (!SLUG_RE.test(slug)) {
-    add(root, h('main', { class: 'home' }, h('h1', null, '找不到这个小镇'), h('a', { class: 'btn', href: '/' }, '回首页')));
+    add(root, h('main', { class: 'home' }, h('h1', null, t('main.notFound')), h('a', { class: 'btn', href: '/' }, t('main.backHome'))));
   } else if (loadSession()) startGame(slug, false);
   else {
-    const box = modal('先起个名字吧', h('div', null, loginForm(() => { del(box.root); startGame(slug, false); }, '进入小镇')));
+    const box = modal(t('form.nameRequired'), h('div', null, loginForm(() => { del(box.root); startGame(slug, false); }, t('form.enterTown'))));
     box.root.classList.add('solid');
   }
 } else {

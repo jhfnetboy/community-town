@@ -46,6 +46,8 @@ footer { margin-top: 40px; color: var(--dim); }
 .tb-title { font-weight: 700; }
 .tb-online { color: var(--green); font-size: 13px; }
 .tb-select { max-width: 170px; padding: 4px 8px; }
+.lang-select { padding: 4px 6px; }
+.lang-row { text-align: right; }
 .tb-link { font-size: 13px; }
 .tb-user { color: var(--dim); font-size: 13px; }
 .banner { position: fixed; top: 52px; left: 50%; transform: translateX(-50%); background: #fff3cd; border: 2px solid #f0d58a; border-radius: 12px; padding: 6px 14px; z-index: 12; font-size: 14px; }
