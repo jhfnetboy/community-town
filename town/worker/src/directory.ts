@@ -551,7 +551,8 @@ export class Directory extends DurableObject<Env> implements DirectoryRpc {
     if (typeof townSlug !== 'string') throw new CodedError('bad_request', '小镇代号不合法');
     const price = materialPrice(item, townSlug);
     if (price == null) throw new CodedError('bad_request', '不是建材');
-    const reason = ledgerReason('mat', townSlug, item);
+    // 只记建材名（stone / wood / paper）：长 slug 时 ledgerReason 截到 41 字符，带 mat: 前缀会把种类截掉（#20 评审 L1）
+    const reason = ledgerReason('mat', townSlug, item.slice(4));
     return this.#tx(() => {
       if (!this.#rows(`SELECT id FROM users WHERE id = ?`, id)[0]) throw new CodedError('not_found', '没有这个用户');
       const bought = buyFromStation(this.#balances([id]), id, item, qty, price);
