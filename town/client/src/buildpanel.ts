@@ -17,8 +17,6 @@ export class BuildPanel {
   private style = 0;
   private inv: Inventory = {};
   private invLoaded = false;
-  /** 自己发过盖 / 拆：下次方块变化时重读背包（扣退建材不会推 bag 事件）。别人的方块不触发读取。 */
-  private mine = false;
   private unsub: (() => void) | null = null;
   private gen = 0;
 
@@ -35,8 +33,8 @@ export class BuildPanel {
     this.mode = 'place';
     this.invLoaded = false;
     this.box = modal(t('build.title'), this.body, () => this.closed());
-    // 自己放 / 拆会扣退建材，方块变了就重读背包；别人的方块只重画，不发请求（#26 N1）
-    this.unsub = this.listen(() => { if (!this.box) return; if (this.mine) { this.mine = false; this.invLoaded = false; } void this.render(); });
+    // 方块变了只重画；扣退建材后服务器会推 bag 事件，由 setInventory 更新存量（#27 L2）
+    this.unsub = this.listen(() => { if (this.box) void this.render(); });
     void this.render();
   }
   close(): void { this.box?.close(); }
@@ -95,12 +93,10 @@ export class BuildPanel {
   private onCell(p: PlotState, cell: LotColumn): void {
     if (this.mode === 'erase') {
       if (!cell.top) { toast(t('build.nothing')); return; }
-      this.mine = true;
       this.send({ t: 'build', op: 'erase', plot: p.id, cell: cell.top.cell });
       return;
     }
     if (!cell.place.ok) { toast(t(cell.place.reason === 'full' ? 'build.full' : 'build.nosupport')); return; }
-    this.mine = true;
     this.send({
       t: 'build', op: 'place', plot: p.id, cell: cellKey(cell.x, cell.place.y, cell.z),
       kind: this.kind, rot: 0, style: this.kind === 'house' ? this.style : 0,

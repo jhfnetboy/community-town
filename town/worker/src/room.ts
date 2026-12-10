@@ -76,6 +76,8 @@ export class TownRoom extends DurableObject<Env> {
     );
     // 方块序号只增不减：拆掉最上面一块后不复用它的 seq（#24 F4）
     ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS build_meta (k TEXT PRIMARY KEY, v INTEGER NOT NULL)`);
+    // 已有方块、还没有计数行的老 DO：先把计数器设成现存最大 seq，第一次拆最上面一块也不会复用（#27 L1）
+    ctx.storage.sql.exec("INSERT OR IGNORE INTO build_meta (k, v) SELECT 'seq', COALESCE(MAX(seq), 0) FROM lot_blocks");
     // 心跳直接由运行时应答，不唤醒 DO
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('{"t":"ping"}', '{"t":"pong"}'));
   }
@@ -224,7 +226,7 @@ export class TownRoom extends DurableObject<Env> {
     return this.mapLoading;
   }
 
-  /** 先 R2（TOWN_FILES）再静态资源。required 时缺失或失败抛错；否则当成没有这个文件。 */
+  /** 先 R2（TOWN_FILES）再静态资源。required 时缺失或失败抛错；否则只有 404 当成没有这个文件，别的失败照样抛错（#27 L4）。 */
   private async readMapFile(path: string, required: boolean): Promise<string | null> {
     let text: string | null = null;
     const m = path.match(/^\/maps\/(.+)$/);
@@ -235,7 +237,7 @@ export class TownRoom extends DurableObject<Env> {
     if (text === null) {
       const res = await this.env.ASSETS.fetch(new Request('https://assets.local' + path));
       if (!res.ok) {
-        if (!required) return null;
+        if (!required && res.status === 404) return null;
         throw new Error(`地图文件读取失败 (${res.status})`);
       }
       text = await res.text();
@@ -437,7 +439,7 @@ export class TownRoom extends DurableObject<Env> {
       released = sql.exec('DELETE FROM plots WHERE id = ?', id).rowsWritten > 0;
     });
     this.overlay = this.build ? blockedCells(this.build, this.allBlocks()) : new Set();
-    // 从上往下拆（seq 降序），客户端按「上面还有就不能拆」检查时不会拒收（#24 F5）
+    // 从上往下拆（seq 降序）：和玩家逐块拆的顺序一致，3D 里不会先拆下面、上面悬空（#24 F5）
     for (const row of gone) this.broadcastEv({ k: 'bx', plot: id, cell: Number(row.cell) });
     if (released) this.broadcastPlot(id);
     return { ok: true, released, plot: this.plotState(id)! };
@@ -600,6 +602,16 @@ export class TownRoom extends DurableObject<Env> {
     }));
   }
 
+  /** 盖 / 拆扣退了建材：把新背包推给本人（盖房面板的存量靠它更新，#27 L2）。读不到就算了，下次 bag 事件会补上。 */
+  private async pushBag(c: Conn, uid: string): Promise<void> {
+    try {
+      const inventory = await directoryOf(this.env).inventory(uid);
+      this.push(c, { k: 'bag', inventory });
+    } catch (e) {
+      console.error('bag after build failed', this.slug, uid, e);
+    }
+  }
+
   /** 下一个方块序号：持久计数器，和现存最大 seq 取大者再加一，单调递增、不复用。 */
   private nextSeq(): number {
     const sql = this.ctx.storage.sql;
@@ -711,6 +723,7 @@ export class TownRoom extends DurableObject<Env> {
     }
     this.broadcastEv({ k: 'bd', block });
     this.refreshOverlay(true);
+    await this.pushBag(c, uid);
   }
 
   private async eraseBlock(c: Conn, id: string, uid: string, req: { uid: string; plot: string; cell: number }, owner: string | null) {
@@ -742,6 +755,7 @@ export class TownRoom extends DurableObject<Env> {
     }
     this.broadcastEv({ k: 'bx', plot: block.plot, cell: block.cell });
     this.refreshOverlay(false);
+    await this.pushBag(c, uid);
   }
 
   // ───────────── 合批发送 ─────────────

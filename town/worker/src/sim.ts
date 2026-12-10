@@ -125,7 +125,7 @@ export function nearestOpenCell(map: ParsedMap, extra: ReadonlySet<number> | und
       seen.add(next);
       if (open(next)) return next;
       // 只穿过玩家方块盖住的格往外找；地图本身的墙不能穿，否则会被推到墙另一侧（#24 F1）
-      if (extra?.has(next)) q.push(next);
+      if (extra?.has(next) && map.blocked[next] !== 1) q.push(next);
     }
   }
   return -1;
