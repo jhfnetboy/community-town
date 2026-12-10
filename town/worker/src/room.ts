@@ -367,6 +367,20 @@ export class TownRoom extends DurableObject<Env> {
     return (this.map?.plots ?? []).map((p) => this.plotState(p.id, rows.get(p.id) ?? null)!);
   }
 
+  /**
+   * 管理员：把一块地恢复成无主（作物一起清掉）。只通过 Worker 里要管理员令牌的接口经 RPC 调用，客户端的 WebSocket 碰不到。
+   * 地块正在播种 / 收获时返回 busy，不和玩家的操作抢。
+   */
+  async adminReleasePlot(slug: string, id: string): Promise<{ ok: true; released: boolean; plot: PlotState } | { ok: false; code: 'not_found' | 'busy' }> {
+    await this.ensureMap(slug);
+    this.restoreConns(); // 休眠醒来时先把在线的人找回来，下面的广播才发得到
+    if (!this.map?.plots.some((p) => p.id === id)) return { ok: false, code: 'not_found' };
+    if (this.busyPlots.has(id)) return { ok: false, code: 'busy' };
+    const released = this.ctx.storage.sql.exec('DELETE FROM plots WHERE id = ?', id).rowsWritten > 0;
+    if (released) this.broadcastPlot(id);
+    return { ok: true, released, plot: this.plotState(id)! };
+  }
+
   private broadcastPlot(id: string) {
     const plot = this.plotState(id, undefined);
     if (plot) for (const q of this.conns.values()) this.push(q, { k: 'p', plot });

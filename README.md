@@ -47,6 +47,8 @@ ADMIN_TOKEN=... node e2e/community.mjs   # 社区流程：申请、批准、建�
 
 进入小镇：`https://town.aastar.io/t/<slug>`。
 
+管理员把一块地恢复成无主（清理占用、处理纠纷）：`POST /api/admin/towns/:slug/plots/:plot/release`（`Authorization: Bearer <ADMIN_TOKEN>`）。地里的作物一起清掉，不退种子。
+
 ## 已知限制
 
 - 登录目前是游客会话（起名字、选角色），还没接 OIDC 账户；游客注册没有限流，可能被刷新手包。
