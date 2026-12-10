@@ -1,8 +1,8 @@
 // DOM 面板：顶栏、聊天、地块、背包、集市。所有用户文本都经 h() 走 text node。
 import { CHAT_MAX } from '../../shared/protocol';
 import type { PlotState } from '../../shared/protocol';
-import { CROPS, ITEM_NAMES, stageOf } from '../../shared/items';
-import { api, fetchInventory, fetchMarket, itemLabel, type Inventory, type TownItem } from './api';
+import { CROPS, ITEM_NAMES, sellPriceOf, stageOf } from '../../shared/items';
+import { api, fetchInventory, fetchMarket, itemLabel, sellCrop, type Inventory, type TownItem } from './api';
 import { clear, h, modal, toast, add, del } from './dom';
 
 // ───────────── 顶栏 ─────────────
@@ -169,13 +169,31 @@ export class PlotPanel {
 export async function openBag(): Promise<void> {
   const body = h('div', { class: 'grid' }, '读取中…');
   modal('🎒 背包', body);
-  try {
-    const inv = await fetchInventory();
+  const render = (inv: Inventory) => {
     clear(body);
-    const ents = Object.entries(inv);
+    add(body, h('div', { class: 'item' }, itemLabel('coin'), h('b', null, `×${inv.coin ?? 0}`)));
+    const ents = Object.entries(inv).filter(([k]) => k !== 'coin');
     if (!ents.length) add(body, '背包是空的。');
-    for (const [k, n] of ents) add(body, h('div', { class: 'item' }, itemLabel(k), h('b', null, `×${n}`)));
-  } catch (e) { clear(body); add(body, String(e instanceof Error ? e.message : e)); }
+    for (const [k, n] of ents) {
+      const price = sellPriceOf(k);
+      const row = h('div', { class: 'item' }, itemLabel(k), h('b', null, `×${n}`));
+      if (price !== null) {
+        const sell = async (q: number) => {
+          try {
+            const r = await sellCrop(k, q);
+            toast(`卖出 ${itemLabel(k)} ×${r.qty}，得到 ${r.coins} 金币`);
+            render(r.inventory);
+          } catch (e) { toast(e instanceof Error ? e.message : String(e)); }
+        };
+        add(row,
+          h('button', { class: 'btn small', onclick: () => void sell(1) }, `卖 1 个（+${price}🪙）`),
+          h('button', { class: 'btn small', onclick: () => void sell(Math.min(n, 999)) }, `全部卖（+${Math.min(n, 999) * price}🪙）`));
+      }
+      add(body, row);
+    }
+  };
+  try { render(await fetchInventory()); }
+  catch (e) { clear(body); add(body, String(e instanceof Error ? e.message : e)); }
 }
 
 // ───────────── 集市 ─────────────
