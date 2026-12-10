@@ -20,8 +20,8 @@ export interface DirectoryRpc {
   /** 在线人数上报（TownRoom 在人数变化时调，用于小镇列表） */
   reportOnline(slug: string, online: number): Promise<void>;
   /**
-   * 在收购站买建材。价格由服务端按小镇计算，调用方给的价格不算数。
+   * 在收购站买建材或种子。价格由服务端按小镇和物品计算，调用方给的价格不算数。
    * coins 是花掉的金币（正数）。金币不够抛错，消息里带「金币不够」。
    */
-  buyMaterial(uid: string, item: string, qty: number, townSlug: string): Promise<{ item: string; qty: number; coins: number; inventory: { [item: string]: number } }>;
+  buyAtStation(uid: string, item: string, qty: number, townSlug: string): Promise<{ item: string; qty: number; coins: number; inventory: { [item: string]: number } }>;
 }

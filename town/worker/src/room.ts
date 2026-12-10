@@ -10,7 +10,7 @@ import {
 } from '../../shared/protocol';
 import { cellAt, cellCenter, parseTmj, type ParsedMap, type Tmj } from '../../shared/tmj';
 import { BUILD_COST, refundOf, type BuildBlock, type BuildSpec } from '../../shared/build';
-import { CROPS, ITEM_NAMES, materialPrice, plotCost, seedOf } from '../../shared/items';
+import { CROPS, ITEM_NAMES, plotCost, seedOf, stationPrice } from '../../shared/items';
 import { blockedCells, checkErase, checkPlace, parseBuildSpec } from './build';
 import { ledgerReason } from './market';
 import {
@@ -459,14 +459,14 @@ export class TownRoom extends DurableObject<Env> {
   private async onBuy(c: Conn, m: Record<string, unknown>) {
     const item = m.item;
     const qty = m.qty;
-    if (typeof item !== 'string' || materialPrice(item, this.slug) == null
+    if (typeof item !== 'string' || stationPrice(item, this.slug) == null
       || typeof qty !== 'number' || !Number.isInteger(qty) || qty < 1 || qty > 99) {
       this.push(c, { k: 'n', text: '购买失败，请稍后再试' });
       return;
     }
     if (!c.plotLimit.allow(Date.now())) { this.push(c, { k: 'n', text: '操作太频繁' }); return; }
     try {
-      const bought = await directoryOf(this.env).buyMaterial(c.info.uid, item, qty, this.slug);
+      const bought = await directoryOf(this.env).buyAtStation(c.info.uid, item, qty, this.slug);
       this.push(c, { k: 'bag', inventory: bought.inventory });
       this.push(c, { k: 'n', text: `买了 ${qty} 个${ITEM_NAMES[item] ?? item}，花了 ${bought.coins} 金币` });
     } catch (e) {

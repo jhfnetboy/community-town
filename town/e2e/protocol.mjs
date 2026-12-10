@@ -167,6 +167,10 @@ check('成交后背包正确', ia['seed:carrot'] === 2 && ib['seed:carrot'] === 
   const bad = await B.waitFor((e) => e.k === 'n' && B.events.indexOf(e) >= from);
   const ib2 = (await api('/api/me', { token: B.token })).j.inventory ?? {};
   check('非建材买不了、背包不变', !!bad && !B.events.slice(from).some((e) => e.k === 'bag') && ib2.coin === coin0 - 12 && !Object.hasOwn(ib2, 'constructor'), `${bad?.text} ${JSON.stringify(ib2)}`);
+  from = B.events.length;
+  B.send({ t: 'buy', item: 'seed:tulip', qty: 2 });
+  const seeds = await B.waitFor((e) => e.k === 'bag' && B.events.indexOf(e) >= from);
+  check('收购站买种子：扣金币、背包里多了种子', !!seeds && seeds.inventory['seed:tulip'] === (ib2['seed:tulip'] ?? 0) + 2 && seeds.inventory.coin === coin0 - 12 - 4, JSON.stringify(seeds?.inventory ?? null));
 }
 
 }
