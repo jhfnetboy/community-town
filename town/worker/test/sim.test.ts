@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { FOOT_DY, GROUP_MIN_DIST, GROUP_RADIUS, MAX_PER_GROUP, MAX_VIEW_ZONES, ZONE_PX } from '../../shared/protocol';
 import type { ParsedMap } from '../../shared/tmj';
 import {
-  GroupSim, RateLimiter, diffVisible, newMoveState, validateMove, zoneOf, zonesOfViewport,
+  GroupSim, RateLimiter, diffVisible, nearestOpenCell, newMoveState, validateMove, zoneOf, zonesOfViewport,
 } from '../src/sim';
 
 /** 造一张 20×20 格（每格 32px）的空地图，可指定挡路格 */
@@ -85,6 +85,24 @@ describe('移动校验', () => {
     expect(validateMove(map, st, -50, 10, 1000).ok).toBe(false);
     expect(validateMove(map, st, NaN, 10, 1000)).toEqual({ ok: false, reason: 'shape' });
     expect(validateMove(map, st, '1', 10, 1000)).toEqual({ ok: false, reason: 'shape' });
+  });
+
+  it('底图能走、叠加挡住时也拒绝，状态不变', () => {
+    const st = newMoveState(100, 100, 0);
+    const x = 4 * 32 + 8, y = 5 * 32 + 10;
+    const i = 5 * 20 + 4; // 脚下 (4, 5)
+    expect(validateMove(map, st, x, y, 500).ok).toBe(true);
+    const stuck = newMoveState(100, 100, 0);
+    expect(validateMove(map, stuck, x, y, 500, new Set([i]))).toEqual({ ok: false, reason: 'blocked' });
+    expect(stuck).toEqual(newMoveState(100, 100, 0));
+  });
+
+  it('最近的可走格绕开底图和叠加', () => {
+    const extra = new Set([2 * 20 + 2]);
+    expect(nearestOpenCell(map, extra, 2 * 20 + 2)).toBe(2 * 20 + 1);
+    const walled = mkMap([[2, 1], [1, 2], [3, 2]]);
+    expect(nearestOpenCell(walled, extra, 2 * 20 + 2)).toBe(3 * 20 + 2);
+    expect(nearestOpenCell(map, undefined, 0)).toBe(0);
   });
 });
 

@@ -4,7 +4,7 @@ import {
   FOOT_DY, GROUP_MIN_DIST, GROUP_RADIUS, MAX_PER_GROUP, MAX_VIEW_ZONES, SPEED_PX_S, ZONE_PX,
   type Viewport,
 } from '../../shared/protocol';
-import { isBlocked, type ParsedMap } from '../../shared/tmj';
+import { cellAt, isBlocked, type ParsedMap } from '../../shared/tmj';
 
 // ───────────── 视野区块 ─────────────
 
@@ -78,22 +78,56 @@ export const newMoveState = (x: number, y: number, t: number): MoveState => ({ x
 
 export type MoveVerdict = { ok: true } | { ok: false; reason: 'shape' | 'speed' | 'blocked' };
 
+/** 脚下这一格被底图挡住，或被盖房叠加上的实心方块挡住。出界也算挡住。 */
+function footBlocked(map: ParsedMap, extra: ReadonlySet<number> | undefined, px: number, py: number): boolean {
+  if (isBlocked(map, px, py)) return true;
+  if (!extra || extra.size === 0) return false;
+  const i = cellAt(map, px, py);
+  return i >= 0 && extra.has(i);
+}
+
 /**
  * 校验一次移动并（通过时）更新状态。
  * 用「位移预算」（漏桶）实现设计里的「速度上限 × 时间差 × 1.5 + 16px」：
  * 预算随时间按 速度×1.5 回充、上限 BUDGET_CAP，每次移动消耗位移长度。
  * 这样连发大量小步的 mv 也跑不过速度上限。不通过时不改变状态。
+ * extra 是盖房叠加上的挡路格（底图 blocked 不动）。
  */
-export function validateMove(map: ParsedMap, st: MoveState, x: unknown, y: unknown, now: number): MoveVerdict {
+export function validateMove(map: ParsedMap, st: MoveState, x: unknown, y: unknown, now: number, extra?: ReadonlySet<number>): MoveVerdict {
   if (typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x) || !Number.isFinite(y)) return { ok: false, reason: 'shape' };
   const nx = Math.round(x), ny = Math.round(y);
   const dt = Math.min(MAX_DT_MS, Math.max(0, now - st.t));
   const budget = Math.min(BUDGET_CAP, st.budget + (SPEED_PX_S * SPEED_FACTOR * dt) / 1000);
   const dist = Math.hypot(nx - st.x, ny - st.y);
   if (dist > budget) return { ok: false, reason: 'speed' };
-  if (isBlocked(map, nx, ny + FOOT_DY)) return { ok: false, reason: 'blocked' };
+  if (footBlocked(map, extra, nx, ny + FOOT_DY)) return { ok: false, reason: 'blocked' };
   st.x = nx; st.y = ny; st.t = now; st.budget = budget - dist;
   return { ok: true };
+}
+
+/**
+ * 从 from 这格出发，找最近的可走格（底图和 extra 都不挡）。
+ * 四向广度优先；from 自己能走就返回它。整张图都走不了返回 -1。
+ */
+export function nearestOpenCell(map: ParsedMap, extra: ReadonlySet<number> | undefined, from: number): number {
+  const n = map.cols * map.rows;
+  const open = (i: number) => i >= 0 && i < n && map.blocked[i] !== 1 && !extra?.has(i);
+  if (open(from)) return from;
+  if (from < 0 || from >= n) return -1;
+  const q = [from];
+  const seen = new Set<number>([from]);
+  for (let head = 0; head < q.length; head++) {
+    const cur = q[head]!;
+    const col = cur % map.cols;
+    const neighbors = [col > 0 ? cur - 1 : -1, col < map.cols - 1 ? cur + 1 : -1, cur - map.cols, cur + map.cols];
+    for (const next of neighbors) {
+      if (next < 0 || next >= n || seen.has(next)) continue;
+      seen.add(next);
+      if (open(next)) return next;
+      q.push(next);
+    }
+  }
+  return -1;
 }
 
 // ───────────── 限流 ─────────────
