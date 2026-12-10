@@ -10,6 +10,8 @@
 
 地图都改名为 `town.tmj`。图块集图片按原来的相对路径一起拷。地图属性里的 `script` 会去掉（WorkAdventure 的 iframe 脚本，本运行时不用），不拷 `track.js` 和 `live/`。
 
+小城镇另有一份 `live.json`（`experiments/littlecity/dist/live.json`，烘焙时由 `spike-wa/bake.mjs` 写出）。`build-maps.mjs` 把它拷到 `maps/little-town/live.json`，并在这张图的地图属性里加 `liveView`（string）= `/maps/little-town/live.json`。有这条属性才显示 3D 切换。像素岛和纸艺岛不加。
+
 ## 门
 
 出口一律写成 `/t/<slug>#<入口>`。入口层带 `startLayer=true`，层名就是入口名（`start` 层也是入口）。出口格和入口格不重叠。

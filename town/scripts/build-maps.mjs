@@ -3,7 +3,8 @@
 // 并写 town/dist/public/maps/builtin.json。
 // 跑法：cd town && node scripts/build-maps.mjs
 // 小城镇的菜地来自 experiments/littlecity/out/plots.json，要先跑 experiments/littlecity/build.sh
-// （vite 开在 5179）。脚本会自己带上 --experimental-strip-types，以便调用 shared 里的 parseTmj / resolveExit。
+// （vite 默认 5179，可用 URL 改）。小城镇还会带上 dist/live.json，并写地图属性 liveView。
+// 脚本会自己带上 --experimental-strip-types，以便调用 shared 里的 parseTmj / resolveExit。
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -282,7 +283,17 @@ for (const t of TOWNS) {
   const srcDir = path.dirname(t.src);
   const dest = path.join(outRoot, t.slug);
   fs.mkdirSync(dest, { recursive: true });
-  map.properties = (map.properties ?? []).filter((p) => p.name !== 'script');
+  map.properties = (map.properties ?? []).filter((p) => p.name !== 'script' && p.name !== 'liveView');
+  if (t.slug === 'little-town') {
+    const liveSrc = path.join(srcDir, 'live.json');
+    if (!fs.existsSync(liveSrc)) throw new Error(`没有 ${liveSrc}。先跑 experiments/littlecity/build.sh`);
+    const live = JSON.parse(fs.readFileSync(liveSrc, 'utf8'));
+    if (live.version !== 1 || live.cols !== map.width || live.rows !== map.height || !Array.isArray(live.cells) || live.cells.length !== live.cols * live.rows) {
+      throw new Error(`live.json 和 ${t.slug} 的地图对不上`);
+    }
+    fs.copyFileSync(liveSrc, path.join(dest, 'live.json'));
+    map.properties.push({ name: 'liveView', type: 'string', value: '/maps/little-town/live.json' });
+  }
   copyImages(map, srcDir, dest);
   // 补出来的透明图块写在目标目录，不要再按来源目录去拷。
   rewriteExits(map, dest, t.exits, t.exitCells);
@@ -318,6 +329,11 @@ const report = [];
 for (const { t } of built) {
   const map = JSON.parse(fs.readFileSync(path.join(outRoot, t.slug, 'town.tmj'), 'utf8'));
   if ((map.properties ?? []).some((p) => p.name === 'script')) throw new Error(`${t.slug} 仍有 script`);
+  const liveProp = (map.properties ?? []).find((p) => p.name === 'liveView');
+  if (t.slug === 'little-town') {
+    if (!liveProp || liveProp.value !== '/maps/little-town/live.json') throw new Error('little-town 缺少 liveView');
+    if (!fs.existsSync(path.join(outRoot, t.slug, 'live.json'))) throw new Error('little-town 缺少 live.json');
+  } else if (liveProp) throw new Error(`${t.slug} 不该有 liveView`);
   const m = parseTmj(map);
   parsed.set(t.slug, m);
   const entries = [...m.entries.keys()];

@@ -123,6 +123,10 @@ function edges() {
   edges,
   /** 切换「去掉 blocks/edges」的渲染（?bare=1 是初始就是 bare 版）。 */
   setBare(b: boolean) { bare = b; show(); },
+  /** 地面一层的世界高度。live.json 里格子的 y = 列高 h * cellH。 */
+  cellH: CELL_H,
+  /** 当前机位下的世界点 → 画面像素。校验脚本用它把 live.json 投回格子中心。 */
+  worldToScreen(p: [number, number, number]) { return view.worldToScreen(p as never); },
   code: () => encodeTown(world),
   ready: true,
 };
