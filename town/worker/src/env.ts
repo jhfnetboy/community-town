@@ -10,6 +10,7 @@ export interface Env {
   ADMIN_TOKEN: string;                               // 平台管理员令牌（wrangler secret）
   ADMIN_UIDS?: string;                               // 管理员用户 id，逗号分隔（wrangler secret，不写进 wrangler.jsonc）
   PUBLIC_ORIGIN?: string;                            // 例如 https://town.aastar.io
+  PASSPORT_ISSUER?: string;                          // iDoris Passport（OIDC）发行方，例如 https://passport.idoris.ai；没配时登录接口回 503
 }
 
 export const directoryOf = (env: Env) => env.DIRECTORY.get(env.DIRECTORY.idFromName('directory'));

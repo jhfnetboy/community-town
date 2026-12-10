@@ -235,7 +235,8 @@ async function getMe(req: Request, env: Env): Promise<Response> {
   const session = await requireUser(req, env);
   const me = await directoryStub(env).me(session.uid);
   if (!me) throw new CodedError('not_found', '没有这个用户');
-  return json({ ...me, admin: isAdminUid(env.ADMIN_UIDS, session.uid) });
+  const linked = await directoryStub(env).isLinked(session.uid);
+  return json({ ...me, admin: isAdminUid(env.ADMIN_UIDS, session.uid), linked });
 }
 
 async function postApplication(req: Request, env: Env): Promise<Response> {

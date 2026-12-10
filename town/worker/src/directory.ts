@@ -18,12 +18,16 @@ export interface TownView {
 }
 export interface UserView { id: string; name: string; skin: string; created: number }
 export interface UserBundle { user: UserView; inventory: { [item: string]: number } }
+/** Passport 登录的结果：existing 已绑过；linked 首次登录，绑了浏览器里的游客；created 首次登录，新建了用户。 */
+export interface LinkResult extends UserBundle { how: 'existing' | 'linked' | 'created' }
 export interface OfferView {
   id: string; uid: string; give: string; giveQty: number; want: string; wantQty: number;
   town: string; status: string; created: number;
 }
 export interface DirectoryApi extends DirectoryRpc {
   upsertUser(uid: string, name: string, skin: string, ip: string): Promise<UserBundle>;
+  linkIdentity(issuer: string, sub: string, guestUid: string | null, ip: string): Promise<LinkResult>;
+  isLinked(uid: string): Promise<boolean>;
   me(uid: string): Promise<UserBundle | null>;
   listTowns(): Promise<TownView[]>;
   townDetail(slug: string): Promise<TownView | null>;
@@ -116,6 +120,10 @@ export class Directory extends DurableObject<Env> implements DirectoryRpc {
         id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, uid TEXT NOT NULL, item TEXT NOT NULL, delta INTEGER NOT NULL, reason TEXT NOT NULL)`,
       // 在线人数和申请限流不在设计的八张表里，但 RPC / HTTP 要记，单独放。
       `CREATE TABLE IF NOT EXISTS online (slug TEXT PRIMARY KEY, n INTEGER NOT NULL)`,
+      // Passport（OIDC）身份 → 我们的用户。一个身份只对应一个用户，一个用户也只绑一个身份。
+      `CREATE TABLE IF NOT EXISTS identities (
+        issuer TEXT NOT NULL, sub TEXT NOT NULL, uid TEXT NOT NULL UNIQUE, created INTEGER NOT NULL,
+        PRIMARY KEY (issuer, sub))`,
       `CREATE TABLE IF NOT EXISTS rate (ip TEXT PRIMARY KEY, window_start INTEGER NOT NULL, n INTEGER NOT NULL)`,
     ];
     for (const stmt of tables) sql.exec(stmt);
@@ -362,6 +370,47 @@ export class Directory extends DurableObject<Env> implements DirectoryRpc {
       if (!bundle) throw new CodedError('internal', '用户写入失败');
       return bundle;
     });
+  }
+
+  /**
+   * Passport 登录后找到或建立我们的用户（在一个事务里读算写）：
+   * - (issuer, sub) 已绑过 → 就是那个用户，忽略浏览器里的游客；
+   * - 没绑过、浏览器里有游客、这个游客存在且还没绑别的身份 → 绑这个游客（地、背包、管理员身份都保留）；
+   * - 否则新建用户并发新手包（和新建游客一样按 IP 限流）。
+   */
+  async linkIdentity(issuer: string, sub: string, guestUid: string | null, ip: string): Promise<LinkResult> {
+    if (typeof issuer !== 'string' || issuer.length < 8 || issuer.length > 200) throw new CodedError('bad_request', '身份发行方不合法');
+    if (typeof sub !== 'string' || sub.length < 1 || sub.length > 255) throw new CodedError('bad_request', '身份不合法');
+    const guest = guestUid == null ? null : checkUuid(guestUid, '用户');
+    const cleanIp = checkIp(ip);
+    return this.#tx(() => {
+      const bundleOf = (id: string, how: LinkResult['how']): LinkResult => {
+        const b = this.#userBundle(id);
+        if (!b) throw new CodedError('internal', '用户写入失败');
+        return { ...b, how };
+      };
+      const bound = this.#rows<{ uid: string }>(`SELECT uid FROM identities WHERE issuer = ? AND sub = ?`, issuer, sub)[0];
+      if (bound) return bundleOf(bound.uid, 'existing');
+      const now = Date.now();
+      if (guest
+        && this.#rows(`SELECT id FROM users WHERE id = ?`, guest)[0]
+        && !this.#rows(`SELECT uid FROM identities WHERE uid = ?`, guest)[0]) {
+        this.#exec(`INSERT INTO identities (issuer, sub, uid, created) VALUES (?, ?, ?, ?)`, issuer, sub, guest, now);
+        return bundleOf(guest, 'linked');
+      }
+      if (!guestRateExempt(cleanIp)) this.#consumeRate(`guest:${cleanIp}`, now, GUEST_LIMIT, '新建用户太频繁，请一小时后再试');
+      const id = crypto.randomUUID();
+      this.#exec(`INSERT INTO users (id, name, skin, created) VALUES (?, ?, ?, ?)`, id, 'Resident', 'a', now);
+      this.#exec(`INSERT INTO identities (issuer, sub, uid, created) VALUES (?, ?, ?, ?)`, issuer, sub, id, now);
+      this.#applyLedger(grant({}, id, STARTER_KIT, 'starter').ledger);
+      return bundleOf(id, 'created');
+    });
+  }
+
+  /** 这个用户是否已绑 Passport（前端据此显示「登录」或已登录）。 */
+  async isLinked(uid: string): Promise<boolean> {
+    const id = checkUuid(uid, '用户');
+    return this.#tx(() => !!this.#rows(`SELECT uid FROM identities WHERE uid = ?`, id)[0]);
   }
 
   async me(uid: string): Promise<UserBundle | null> {
