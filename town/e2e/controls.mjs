@@ -24,7 +24,7 @@ const browser = await chromium.launch({ headless: true });
 async function open(ctxOpts) {
   const s = await session('控件' + (Date.now() % 1000), 'a');
   const ctx = await browser.newContext({ permissions: [], ...ctxOpts });
-  await ctx.addInitScript((v) => localStorage.setItem('ct.session', v), JSON.stringify({ token: s.token, user: s.user }));
+  await ctx.addInitScript((v) => { localStorage.setItem('ct.session', v); localStorage.setItem('ct.view', '2d'); }, JSON.stringify({ token: s.token, user: s.user })); // 这个测试测 2D 画面：先选 2D（小城镇默认 3D）
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));

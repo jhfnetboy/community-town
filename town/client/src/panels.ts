@@ -12,6 +12,8 @@ export class TopBar {
   private online = h('span', { class: 'tb-online' }, '');
   private select = h('select', { class: 'tb-select', title: '去别的小镇' }) as HTMLSelectElement;
   private slug = '';
+  /** 2D / 3D 切换（只有带 3D 视图的小镇才显示） */
+  private viewBox = h('span', { class: 'tb-view hide' });
 
   constructor(onGo: (slug: string) => void, private onBag: () => void, private onMarket: () => void, userName: string) {
     this.select.addEventListener('change', () => {
@@ -23,6 +25,7 @@ export class TopBar {
       h('a', { class: 'tb-home', href: '/', title: '回首页' }, '🏘'),
       this.title, this.online, this.select,
       h('a', { class: 'tb-link', href: '/city/', target: '_blank', rel: 'noopener' }, '小镇编辑器'),
+      this.viewBox,
       h('span', { class: 'grow' }),
       h('span', { class: 'tb-user' }, userName),
       h('button', { class: 'btn small', onclick: () => this.onBag() }, '🎒 背包'),
@@ -35,6 +38,15 @@ export class TopBar {
     this.setTowns(towns);
   }
   setOnline(n: number): void { this.online.textContent = `在线 ${n}`; }
+  /** 显示当前视角并可切换；mode 传 null 表示这个小镇没有 3D，整个隐藏 */
+  setViewToggle(mode: '2d' | '3d' | null, onPick: (m: '2d' | '3d') => void): void {
+    clear(this.viewBox);
+    this.viewBox.classList.toggle('hide', !mode);
+    if (!mode) return;
+    for (const m of ['3d', '2d'] as const) {
+      add(this.viewBox, h('button', { class: `tb-vbtn${m === mode ? ' on' : ''}`, title: m === '3d' ? '3D 实时视图（可旋转）' : '2D 平面图', onclick: () => { if (m !== mode) onPick(m); } }, m === '3d' ? '3D' : '2D'));
+    }
+  }
   setTowns(towns: TownItem[]): void {
     clear(this.select);
     add(this.select, h('option', { value: '' }, '去别的小镇 ▾'));
