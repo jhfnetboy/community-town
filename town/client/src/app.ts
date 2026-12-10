@@ -55,7 +55,10 @@ export class GameApp implements SceneHost {
     this.nearby = new NearbyPanel(() => this.myId, (to, data) => this.send({ t: 'sig', to, data }), (m) => toast(m));
 
     const gameDiv = h('div', { id: 'game' });
-    add(root, gameDiv, this.top.el, this.chat.el, this.nearby.el, this.banner, this.hint);
+    const zoomBox = h('div', { class: 'zoom' },
+      h('button', { class: 'zbtn', title: '放大', 'aria-label': '放大', onclick: () => this.zoom(1.25) }, '+'),
+      h('button', { class: 'zbtn', title: '缩小', 'aria-label': '缩小', onclick: () => this.zoom(0.8) }, '−'));
+    add(root, gameDiv, this.top.el, this.chat.el, this.nearby.el, this.banner, this.hint, zoomBox);
     this.hint.addEventListener('click', () => this.scene?.interact());
 
     const ready = new Promise<void>((res) => { this.sceneReady = res; });
@@ -85,6 +88,11 @@ export class GameApp implements SceneHost {
   focusChat(): void { this.chat.focus(); }
   exit(t: ExitTarget): void { this.switchTown(t); }
   openPlot(p: PlotState): void { this.plotPanel.open(p); }
+  hintAt(x: number, y: number): void {
+    this.hint.style.left = `${Math.round(x)}px`;
+    this.hint.style.top = `${Math.round(y)}px`;
+  }
+  zoom(factor: number): void { this.scene?.zoomBy(factor); }
   plotHint(p: PlotState | null): void {
     if (!p) { this.hint.classList.add('hide'); return; }
     const mine = p.owner === this.myId;

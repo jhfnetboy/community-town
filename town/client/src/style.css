@@ -49,7 +49,7 @@ footer { margin-top: 40px; color: var(--dim); }
 .tb-link { font-size: 13px; }
 .tb-user { color: var(--dim); font-size: 13px; }
 .banner { position: fixed; top: 52px; left: 50%; transform: translateX(-50%); background: #fff3cd; border: 2px solid #f0d58a; border-radius: 12px; padding: 6px 14px; z-index: 12; font-size: 14px; }
-.hint { position: fixed; bottom: 250px; left: 50%; transform: translateX(-50%); background: rgba(74,53,38,.88); color: #fff; padding: 6px 14px; border-radius: 14px; z-index: 11; font-size: 14px; cursor: pointer; }
+.hint { position: fixed; left: 50%; top: 40%; transform: translate(-50%, -100%); white-space: nowrap; pointer-events: auto; background: rgba(74,53,38,.88); color: #fff; padding: 6px 14px; border-radius: 14px; z-index: 11; font-size: 14px; cursor: pointer; }
 
 .chat { position: fixed; left: 10px; bottom: 10px; width: min(340px, calc(100vw - 20px)); background: rgba(255,250,240,.93); border: 2px solid var(--line); border-radius: 16px; padding: 8px; z-index: 10; }
 .chat-tabs { display: flex; gap: 6px; margin-bottom: 6px; }
@@ -93,3 +93,8 @@ footer { margin-top: 40px; color: var(--dim); }
   .nearby { bottom: 150px; }
   .tb-link, .tb-user { display: none; }
 }
+
+.hint::after { content: ''; position: absolute; left: 50%; bottom: -6px; transform: translateX(-50%); border: 6px solid transparent; border-bottom: 0; border-top-color: rgba(74,53,38,.88); }
+.zoom { position: fixed; right: 10px; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; gap: 6px; z-index: 10; }
+.zbtn { width: 40px; height: 40px; border-radius: 12px; border: 2px solid var(--line); background: rgba(255,250,240,.93); font-size: 22px; line-height: 1; cursor: pointer; color: #4a3526; font-family: inherit; }
+.zbtn:active { transform: scale(.94); }

@@ -17,6 +17,8 @@ export interface SceneHost {
   openPlot(p: PlotState): void;
   /** 站在可操作地块内（2 格以内）时提示；离开传 null */
   plotHint(p: PlotState | null): void;
+  /** 每帧告诉宿主：提示气泡应该放在屏幕上哪一点（自己头顶），没有提示时不调用 */
+  hintAt(x: number, y: number): void;
   typing(): boolean;
   notice(text: string): void;
   focusChat(): void;
@@ -42,6 +44,8 @@ class Avatar {
   private emoteTimer: Phaser.Time.TimerEvent | null = null;
   private skin: SkinInfo | null = null;
   private labelY = FOOT_DY - 36;
+  /** 头顶（名字上方）相对脚底的偏移 */
+  get headDY(): number { return this.labelY - 16; }
   // 远端插值
   private fx: number; private fy: number; private tx: number; private ty: number; private t0 = 0; private lastUpd = 0;
   dead = false;
@@ -179,6 +183,8 @@ export class TownScene extends Phaser.Scene {
   private path: { x: number; y: number }[] = [];
   private stuck = 0;
   private zoomLevel = 1.5;
+  private pinchDist = 0;
+  private pinchUntil = 0;
   private lastSent = { x: -1, y: -1, d: -1 as number, m: -1 as number, at: 0 };
   private vpDirtyAt = 0;
   private lastStageAt = 0;
@@ -190,7 +196,7 @@ export class TownScene extends Phaser.Scene {
     // 只读的测试钩子：自动化测试用来读当前位置、小镇和视野里的人，不改变任何状态。
     (window as unknown as { __town?: unknown }).__town = {
       state: () => this.world && {
-        slug: this.world.slug, me: { x: this.world.me.x, y: this.world.me.y },
+        slug: this.world.slug, zoom: this.zoomLevel, me: { x: this.world.me.x, y: this.world.me.y },
         others: [...this.world.others.values()].map((a) => ({ id: a.info.id, name: a.info.name, x: a.x, y: a.y })),
       },
       toScreen: (x: number, y: number) => { const c = this.cameras.main; return { x: (x - c.worldView.x) * c.zoom, y: (y - c.worldView.y) * c.zoom }; },
@@ -212,10 +218,16 @@ export class TownScene extends Phaser.Scene {
     }
     this.zoomLevel = this.scale.width < 700 ? 1 : 1.5;
     this.cameras.main.setBackgroundColor('#efe6d6').setZoom(this.zoomLevel);
-    this.input.on('wheel', (_p: unknown, _o: unknown, _dx: number, dy: number) => {
-      this.zoomLevel = Phaser.Math.Clamp(this.zoomLevel * (dy > 0 ? 0.9 : 1.1), 0.5, 3);
-      this.cameras.main.setZoom(this.zoomLevel);
-      this.vpDirtyAt = this.time.now;
+    this.input.on('wheel', (_p: unknown, _o: unknown, _dx: number, dy: number) => this.zoomBy(dy > 0 ? 0.9 : 1.1));
+    // 双指缩放：两根手指都按下时，按两指距离的变化缩放；松手前的这次点击不算走路
+    this.input.addPointer(1);
+    this.input.on('pointermove', () => {
+      const a = this.input.pointer1, b = this.input.pointer2;
+      if (!a.isDown || !b.isDown) { this.pinchDist = 0; return; }
+      const d = Math.hypot(a.x - b.x, a.y - b.y);
+      if (this.pinchDist > 0 && d > 0) this.zoomBy(d / this.pinchDist);
+      this.pinchDist = d;
+      this.pinchUntil = this.time.now + 300;
     });
     this.scale.on('resize', () => { this.vpDirtyAt = this.time.now; });
     this.input.on('pointerup', (p: Phaser.Input.Pointer) => this.onClick(p));
@@ -437,9 +449,19 @@ export class TownScene extends Phaser.Scene {
   interact(): void { const p = this.plotNearMe(); if (p) this.host.openPlot(p); }
 
   // ───── 输入 ─────
+  /** 缩放：factor>1 放大。范围 0.5–3 倍。 */
+  zoomBy(factor: number): void {
+    const z = Phaser.Math.Clamp(this.zoomLevel * factor, 0.5, 3);
+    if (z === this.zoomLevel) return;
+    this.zoomLevel = z;
+    this.cameras.main.setZoom(z);
+    this.vpDirtyAt = this.time.now;
+  }
+
   private onClick(p: Phaser.Input.Pointer): void {
     const w = this.world;
     if (!w || w.frozen || this.host.typing()) return;
+    if (this.time.now < this.pinchUntil || this.input.pointer1.isDown && this.input.pointer2.isDown) return;
     if (p.getDuration() > 400 || Math.hypot(p.x - p.downX, p.y - p.downY) > 10) return;
     const wp = this.cameras.main.getWorldPoint(p.x, p.y);
     // 点到附近的地块 → 弹面板
@@ -490,6 +512,11 @@ export class TownScene extends Phaser.Scene {
       const p = this.plotNearMe();
       const id = p ? `${p.id}:${p.owner}:${p.crop}:${p.readyAt}` : null;
       if (id !== this.hintPlot) { this.hintPlot = id; this.host.plotHint(p); }
+    }
+    if (this.hintPlot) {
+      const c = this.cameras.main, r = this.game.canvas.getBoundingClientRect();
+      const k = r.width / Math.max(1, this.scale.width);
+      this.host.hintAt(r.left + (w.me.x - c.worldView.x) * c.zoom * k, r.top + (w.me.y + w.me.headDY - c.worldView.y) * c.zoom * k);
     }
     // 缩放 / 窗口变化后补发一次视口
     if (this.vpDirtyAt && time - this.vpDirtyAt > 300) { this.vpDirtyAt = 0; this.sendState(true); }
