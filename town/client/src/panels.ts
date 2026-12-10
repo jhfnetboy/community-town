@@ -1,7 +1,7 @@
 // DOM 面板：顶栏、聊天、地块、背包、集市。所有用户文本都经 h() 走 text node。
 import { CHAT_MAX } from '../../shared/protocol';
 import type { PlotState } from '../../shared/protocol';
-import { CROPS, ITEM_NAMES, sellPriceOf, stageOf } from '../../shared/items';
+import { CROPS, ITEM_NAMES, plotCost, sellPriceOf, stageOf } from '../../shared/items';
 import { api, fetchInventory, fetchMarket, itemLabel, sellCrop, type Inventory, type TownItem } from './api';
 import { clear, h, modal, toast, add, del } from './dom';
 
@@ -14,6 +14,8 @@ export class TopBar {
   private slug = '';
   /** 2D / 3D 切换（只有带 3D 视图的小镇才显示） */
   private viewBox = h('span', { class: 'tb-view hide' });
+  /** 小镇编辑器链接：只有管理员才显示 */
+  private editor = h('a', { class: 'tb-link hide', href: '/city/', target: '_blank', rel: 'noopener' }, '小镇编辑器');
 
   constructor(onGo: (slug: string) => void, private onBag: () => void, private onMarket: () => void, userName: string) {
     this.select.addEventListener('change', () => {
@@ -24,7 +26,7 @@ export class TopBar {
     this.el = h('div', { class: 'topbar' },
       h('a', { class: 'tb-home', href: '/', title: '回首页' }, '🏘'),
       this.title, this.online, this.select,
-      h('a', { class: 'tb-link', href: '/city/', target: '_blank', rel: 'noopener' }, '小镇编辑器'),
+      this.editor,
       this.viewBox,
       h('span', { class: 'grow' }),
       h('span', { class: 'tb-user' }, userName),
@@ -37,6 +39,7 @@ export class TopBar {
     this.title.textContent = t?.name ?? slug;
     this.setTowns(towns);
   }
+  setAdmin(on: boolean): void { this.editor.classList.toggle('hide', !on); }
   setOnline(n: number): void { this.online.textContent = `在线 ${n}`; }
   /** 显示当前视角并可切换；mode 传 null 表示这个小镇没有 3D，整个隐藏 */
   setViewToggle(mode: '2d' | '3d' | null, onPick: (m: '2d' | '3d') => void): void {
@@ -125,7 +128,7 @@ export class PlotPanel {
   open(p: PlotState): void {
     this.close();
     this.cur = p;
-    this.box = modal('菜地', this.body, () => { this.box = null; this.cur = null; });
+    this.box = modal(p.kind === 'lot' ? '建房地' : '菜地', this.body, () => { this.box = null; this.cur = null; });
     void this.render();
   }
   update(p: PlotState): void { if (this.cur?.id === p.id && this.box) { this.cur = p; void this.render(); } }
@@ -137,11 +140,24 @@ export class PlotPanel {
     clear(this.body);
     const mine = p.owner === this.myId();
     const done = (op: 'claim' | 'plant' | 'harvest', item?: string) => { this.act(op, p.id, item); this.close(); };
+    const kindName = p.kind === 'lot' ? '建房地' : '菜地';
     if (!p.owner) {
-      add(this.body, h('p', null, '这块地还没有主人。每人每个小镇可以认领一块。'), h('button', { class: 'btn', onclick: () => done('claim') }, '认领这块地'));
+      const coin = plotCost(p.kind, 'coin');
+      add(this.body, h('p', null, `待售 · ${kindName} ${coin?.qty ?? ''}🪙`), h('button', { class: 'btn', onclick: () => done('claim', 'coin') }, '用金币买'));
+      const list = h('div', { class: 'grid' });
+      add(this.body, list);
+      let inv: Inventory = {};
+      try { inv = await fetchInventory(); } catch { return; } // 读不到背包就只留金币买
+      if (this.cur?.id !== p.id) return;
+      for (const [k, n] of Object.entries(inv)) {
+        const c = k.startsWith('crop:') ? plotCost(p.kind, k) : null;
+        if (c && n >= c.qty) add(list, h('button', { class: 'btn', onclick: () => done('claim', k) }, `用 ${c.qty} 个${itemLabel(k)}买`));
+      }
     } else if (!mine) {
-      add(this.body, h('p', null, `这是 ${p.ownerName ?? '别人'} 的菜地。`));
+      add(this.body, h('p', null, `这是 ${p.ownerName ?? '别人'} 的${kindName}。`));
       if (p.crop) add(this.body, h('p', null, `种着 ${CROPS[p.crop]?.emoji ?? ''} ${CROPS[p.crop]?.name ?? p.crop}`));
+    } else if (p.kind === 'lot') {
+      add(this.body, h('p', null, '这是你的建房地。盖房功能即将开放。'));
     } else if (!p.crop) {
       add(this.body, h('p', null, '这是你的空地，选一颗种子播种：'));
       const list = h('div', { class: 'grid' }, '读取背包…');

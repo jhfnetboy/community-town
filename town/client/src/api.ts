@@ -54,6 +54,11 @@ export async function fetchTowns(): Promise<TownItem[]> {
   }));
 }
 
+/** 当前用户是不是管理员（读 /api/me 的 admin）；没登录或出错都当 false */
+export async function fetchAdmin(): Promise<boolean> {
+  try { return ((await api<Record<string, unknown>>('/api/me')) ?? {}).admin === true; } catch { return false; }
+}
+
 export type Inventory = Record<string, number>;
 export async function fetchInventory(): Promise<Inventory> {
   const r = (await api<Record<string, unknown>>('/api/me')) ?? {};

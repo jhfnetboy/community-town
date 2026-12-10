@@ -12,6 +12,7 @@ import { findPath } from './path';
 import { skinHex, skinUrl } from './skins';
 import type { LiveLayer } from './live/layer';
 import { PlotOverlay } from './live/plots';
+import { plotLabel } from './plotlabel';
 import { LC_SIZE, faceToWorld, pxToWorld, screenDirToPx, worldToCell } from './live/mapping';
 
 export interface SceneHost {
@@ -133,11 +134,11 @@ class PlotView {
   update(s: PlotState): void {
     this.state = s;
     const mine = this.isMine(s);
-    const col = s.kind === 'shop' ? 0x5aa0e0 : mine ? 0x3fae5a : s.owner ? 0xe0a040 : 0xffffff;
+    const col = s.kind === 'shop' ? 0x5aa0e0 : s.kind === 'lot' ? 0xb08ee0 : mine ? 0x3fae5a : s.owner ? 0xe0a040 : 0xffffff;
     this.g.clear();
     this.g.fillStyle(col, 0.1).fillRoundedRect(s.x, s.y, s.w, s.h, 6);
     this.g.lineStyle(2, col, 0.55).strokeRoundedRect(s.x, s.y, s.w, s.h, 6);
-    this.name.setText(s.kind === 'shop' ? '商店' : s.owner ? (mine ? '我的菜地' : (s.ownerName ?? '')) : '无主');
+    this.name.setText(plotLabel(s, mine));
     this.stage = -2;
     this.refreshStage();
   }
@@ -457,14 +458,14 @@ export class TownScene extends Phaser.Scene {
   showMyEmote(e: string): void { this.world?.me.showEmote(e); if (this.world) this.live?.handle.emote(this.world.youId, e); }
   get plots(): PlotState[] { return this.world ? [...this.world.plots.values()].map((p) => p.state) : []; }
 
-  /** 2 格以内的 garden 地块（脚下点到矩形的距离） */
+  /** 2 格以内可交互（菜地/建房地）的地块（脚下点到矩形的距离） */
   plotNearMe(): PlotState | null {
     const w = this.world;
     if (!w) return null;
     const fx = w.me.x, fy = w.me.y + FOOT_DY;
     let best: PlotState | null = null, bd = Infinity;
     for (const v of w.plots.values()) {
-      if (v.state.kind !== 'garden') continue;
+      if (v.state.kind === 'shop') continue;
       const s = v.state;
       const dx = Math.max(s.x - fx, 0, fx - (s.x + s.w)), dy = Math.max(s.y - fy, 0, fy - (s.y + s.h));
       const dist = Math.hypot(dx, dy);
@@ -501,7 +502,7 @@ export class TownScene extends Phaser.Scene {
   private clickGround(w: World, x: number, y: number): boolean {
     // 点到附近的地块 → 弹面板
     for (const v of w.plots.values()) {
-      if (v.state.kind === 'garden' && v.contains(x, y)) {
+      if (v.state.kind !== 'shop' && v.contains(x, y)) {
         const near = this.plotNearMe();
         if (near && near.id === v.state.id) { this.host.openPlot(near); return false; }
       }
