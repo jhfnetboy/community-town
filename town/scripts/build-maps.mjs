@@ -43,7 +43,7 @@ const TOWNS = [
     specialty: 'tulip',
     src: path.join(root, 'experiments/littlecity/dist/little-town.tmj'),
     plots: 'garden',
-    lotTail: 8, // 24 块里编号最大的 8 块是建房地
+    // 建房地的 kind 已经写在 plots.json 里（plot-17..plot-24），这里不再改。
     exits: { 'door-1': '/t/pixel-island#entry-1' },
   },
   {
@@ -263,12 +263,16 @@ function gardenPlots() {
   if (!fs.existsSync(file)) throw new Error(`没有 ${file}。先跑 experiments/littlecity/build.sh（vite 在 5179）`);
   const j = JSON.parse(fs.readFileSync(file, 'utf8'));
   const plots = j.plots ?? [];
-  if (!plots.length) throw new Error('plots.json 里没有菜地');
-  if (plots.length > 24) throw new Error(`菜地超过 24 块：${plots.length}`);
-  return plots.map((p, i) => {
-    if (p.name !== `plot-${i + 1}`) throw new Error(`地块名应为 plot-${i + 1}，实际 ${p.name}`);
+  if (!plots.length) throw new Error('plots.json 里没有地块');
+  if (plots.length > 24) throw new Error(`地块超过 24 块：${plots.length}`);
+  const seen = new Set();
+  return plots.map((p) => {
+    if (typeof p.name !== 'string' || !/^plot-\d+$/.test(p.name)) throw new Error(`地块名不对：${p.name}`);
+    if (seen.has(p.name)) throw new Error(`地块名重复：${p.name}`);
+    seen.add(p.name);
+    if (p.kind !== 'garden' && p.kind !== 'lot') throw new Error(`地块 ${p.name} 种类不对：${p.kind}`);
     if (!(p.w >= 1 && p.h >= 1)) throw new Error(`地块 ${p.name} 尺寸不对`);
-    return { name: p.name, kind: 'garden', col: p.col, row: p.row, w: p.w, h: p.h };
+    return { name: p.name, kind: p.kind, col: p.col, row: p.row, w: p.w, h: p.h };
   });
 }
 
@@ -295,6 +299,12 @@ for (const t of TOWNS) {
       throw new Error(`live.json 和 ${t.slug} 的地图对不上`);
     }
     fs.copyFileSync(liveSrc, path.join(dest, 'live.json'));
+    const buildSrc = path.join(root, 'experiments/littlecity/out/build.json');
+    if (!fs.existsSync(buildSrc)) throw new Error(`没有 ${buildSrc}。先跑 experiments/littlecity/build.sh`);
+    const spec = JSON.parse(fs.readFileSync(buildSrc, 'utf8'));
+    const lotIds = Object.keys(spec.lots ?? {});
+    if (spec.version !== 1 || lotIds.length !== 8) throw new Error(`build.json 应有 8 块建房地，实际 ${lotIds.length}`);
+    fs.copyFileSync(buildSrc, path.join(dest, 'build.json'));
     map.properties.push({ name: 'liveView', type: 'string', value: '/maps/little-town/live.json' });
   }
   copyImages(map, srcDir, dest);
@@ -330,6 +340,61 @@ for (const t of TOWNS) {
   built.push({ t, map, dest });
 }
 
+/**
+ * 小城镇的建房地（build.json）和地图对得上：8 块 plot-17..24，每块 3×3 列同高；
+ * 列登记的 2D 格都在这块地的矩形里、都能走；矩形整块能走、不压菜地、彼此不重叠；
+ * 不同地块的列至少隔 1 列，挨得近的颜色不同（同色相邻的房子会并成一栋）。
+ */
+function checkLots(spec, m) {
+  const bad = (msg) => { throw new Error(`build.json：${msg}`); };
+  const ids = Array.from({ length: 8 }, (_, i) => `plot-${17 + i}`);
+  if (spec.version !== 1) bad('version 不是 1');
+  if (Object.keys(spec.lots).sort().join() !== [...ids].sort().join()) bad(`地块应为 ${ids.join(',')}`);
+  const lots = m.plots.filter((p) => p.kind === 'lot').map((p) => p.id).sort();
+  if (lots.join() !== [...ids].sort().join()) bad(`地图里的建房地是 ${lots.join(',')}`);
+  const rectOf = (id) => {
+    const p = m.plots.find((x) => x.id === id);
+    return { col: p.rect.x / m.tile, row: p.rect.y / m.tile, w: p.rect.w / m.tile, h: p.rect.h / m.tile };
+  };
+  const overlap = (a, b) => a.col < b.col + b.w && b.col < a.col + a.w && a.row < b.row + b.h && b.row < a.row + a.h;
+  const gardens = m.plots.filter((p) => p.kind === 'garden').map((p) => rectOf(p.id));
+  const seen = new Set();
+  for (const id of ids) {
+    const lot = spec.lots[id];
+    if (!Number.isInteger(lot.color) || lot.color < 0 || lot.color > 7) bad(`${id} 颜色不对`);
+    if (lot.cols.length !== 9 || new Set(lot.cols.map((c) => c[2])).size !== 1) bad(`${id} 不是 9 列同高`);
+    const x0 = Math.min(...lot.cols.map((c) => c[0])), z0 = Math.min(...lot.cols.map((c) => c[1]));
+    for (let dz = 0; dz < 3; dz++) for (let dx = 0; dx < 3; dx++) {
+      if (!lot.cols.some((c) => c[0] === x0 + dx && c[1] === z0 + dz)) bad(`${id} 不是 3×3`);
+    }
+    const r = rectOf(id), inside = new Set();
+    for (let j = r.row; j < r.row + r.h; j++) for (let i = r.col; i < r.col + r.w; i++) {
+      const idx = j * m.cols + i;
+      if (m.blocked[idx] !== 0) bad(`${id} 矩形里 ${i},${j} 不能走`);
+      inside.add(idx);
+    }
+    for (const [x, z] of lot.cols) {
+      const key = `${x},${z}`;
+      if (seen.has(key)) bad(`列 ${key} 被两块地占用`);
+      seen.add(key);
+      const cells = spec.cells[key];
+      if (!cells?.length) bad(`列 ${key} 没有 2D 格`);
+      for (const idx of cells) if (!inside.has(idx)) bad(`列 ${key} 的格 ${idx} 不在 ${id} 矩形里`);
+    }
+    for (const g of gardens) if (overlap(r, g)) bad(`${id} 压到了菜地`);
+  }
+  for (let a = 0; a < ids.length; a++) for (let b = a + 1; b < ids.length; b++) {
+    const A = spec.lots[ids[a]], B = spec.lots[ids[b]];
+    for (const ca of A.cols) for (const cb of B.cols) {
+      if (Math.max(Math.abs(ca[0] - cb[0]), Math.abs(ca[1] - cb[1])) < 2) bad(`${ids[a]} 和 ${ids[b]} 挨着`);
+    }
+    const ra = rectOf(ids[a]), rb = rectOf(ids[b]);
+    if (overlap(ra, rb)) bad(`${ids[a]} 和 ${ids[b]} 的矩形重叠`);
+    const near = ra.col <= rb.col + rb.w + 1 && rb.col <= ra.col + ra.w + 1 && ra.row <= rb.row + rb.h + 1 && rb.row <= ra.row + ra.h + 1;
+    if (near && A.color === B.color) bad(`${ids[a]} 和 ${ids[b]} 挨得近却同色`);
+  }
+}
+
 const parsed = new Map();
 const report = [];
 for (const { t } of built) {
@@ -342,6 +407,7 @@ for (const { t } of built) {
   } else if (liveProp) throw new Error(`${t.slug} 不该有 liveView`);
   const m = parseTmj(map);
   parsed.set(t.slug, m);
+  if (t.slug === 'little-town') checkLots(JSON.parse(fs.readFileSync(path.join(outRoot, t.slug, 'build.json'), 'utf8')), m);
   const entries = [...m.entries.keys()];
   if (!entries.length) throw new Error(`${t.slug} 没有入口`);
   const exits = [];
@@ -353,7 +419,8 @@ for (const { t } of built) {
   }
   if (!exits.length) throw new Error(`${t.slug} 没有出口`);
   const walk = m.blocked.reduce((s, v) => s + (v === 0 ? 1 : 0), 0);
-  report.push({ slug: t.slug, entries, exits, walk, plots: m.plots.length, cols: m.cols, rows: m.rows });
+  const lotN = m.plots.filter((p) => p.kind === 'lot').length;
+  report.push({ slug: t.slug, entries, exits, walk, plots: m.plots.length, lots: lotN, cols: m.cols, rows: m.rows });
 }
 for (const { t } of built) {
   const m = parsed.get(t.slug);
@@ -379,6 +446,6 @@ const builtin = TOWNS.map((t) => ({ slug: t.slug, name: t.name, specialty: t.spe
 fs.writeFileSync(path.join(outRoot, 'builtin.json'), JSON.stringify(builtin, null, 2) + '\n');
 
 for (const row of report) {
-  console.log(`${row.slug}  ${row.cols}×${row.rows}  入口 ${row.entries.join(',')}  出口 ${row.exits.join(',')}  可走 ${row.walk}  地块 ${row.plots}`);
+  console.log(`${row.slug}  ${row.cols}×${row.rows}  入口 ${row.entries.join(',')}  出口 ${row.exits.join(',')}  可走 ${row.walk}  地块 ${row.plots}（建房 ${row.lots}）`);
 }
 console.log('builtin.json', builtin.length);

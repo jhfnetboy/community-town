@@ -87,6 +87,12 @@ for (const target of plots.slice(0, 3)) {
 }
 check('走到地块旁出现提示', hintShown);
 if (hintShown) {
+  // 等小人停下再量：建房地比较大，提示出现后小人可能还在往地块中心走，提示会落后几帧
+  for (let i = 0, prev = null; i < 20; i++) {
+    const m = (await st(D.page)).me;
+    if (prev && prev.x === m.x && prev.y === m.y) break;
+    prev = m; await sleep(250);
+  }
   await sleep(400);
   const g = await D.page.evaluate(() => {
     const s = window.__town.state(); const head = window.__town.toScreen(s.me.x, s.me.y);
