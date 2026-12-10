@@ -8,6 +8,7 @@ export interface Env {
   DIRECTORY: DurableObjectNamespace<DirectoryRpc & Rpc.DurableObjectBranded>; // 全局一个：idFromName('directory')
   SECRET: string;                                    // 会话令牌签名密钥（wrangler secret）
   ADMIN_TOKEN: string;                               // 平台管理员令牌（wrangler secret）
+  ADMIN_UIDS?: string;                               // 管理员用户 id，逗号分隔（wrangler secret，不写进 wrangler.jsonc）
   PUBLIC_ORIGIN?: string;                            // 例如 https://town.aastar.io
 }
 
