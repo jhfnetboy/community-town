@@ -10,6 +10,7 @@ import { t } from './i18n';
 import { Net } from './net';
 import { NearbyPanel } from './rtc';
 import { ChatPanel, PlotPanel, TopBar, applyBag, openBag, openMarket } from './panels';
+import { BuildPanel } from './buildpanel';
 import { TownScene, type SceneHost } from './scene';
 import { isTyping } from './dom';
 import { LiveLayer } from './live/layer';
@@ -30,6 +31,8 @@ export class GameApp implements SceneHost {
   private top: TopBar;
   private chat: ChatPanel;
   private plotPanel: PlotPanel;
+  private buildPanel: BuildPanel;
+  private buildWatch = new Set<() => void>();
   private nearby: NearbyPanel;
   private inGroup = false;
   private sceneReady: (() => void) | null = null;
@@ -62,7 +65,17 @@ export class GameApp implements SceneHost {
     this.chat = new ChatPanel(
       (text, scope) => { this.send({ t: 'chat', text, scope }); },
       (e) => { this.send({ t: 'emote', e }); this.scene?.showMyEmote(e); });
-    this.plotPanel = new PlotPanel(() => this.myId, (op, plot, item) => this.send({ t: 'plot', op, plot, ...(item ? { item } : {}) }));
+    this.buildPanel = new BuildPanel(
+      (id) => this.scene?.lotCols(id) ?? null,
+      (id) => this.scene?.blocksOf(id) ?? [],
+      (m) => this.send(m),
+      (fn) => { this.buildWatch.add(fn); return () => { this.buildWatch.delete(fn); }; },
+    );
+    this.plotPanel = new PlotPanel(
+      () => this.myId,
+      (op, plot, item) => this.send({ t: 'plot', op, plot, ...(item ? { item } : {}) }),
+      { available: (id) => this.scene?.lotBuildable(id) ?? false, open: (p) => this.buildPanel.open(p) },
+    );
     this.nearby = new NearbyPanel(() => this.myId, (to, data) => this.send({ t: 'sig', to, data }), (m) => toast(m));
 
     const gameDiv = h('div', { id: 'game' });
@@ -112,8 +125,10 @@ export class GameApp implements SceneHost {
   focusChat(): void { this.chat.focus(); }
   exit(t: ExitTarget): void { this.switchTown(t); }
   openPlot(p: PlotState): void { this.plotPanel.open(p); }
-  /** 方块变了。盖房面板在下一个 PR 接上；这里先不做事。 */
-  blocksChanged(): void {}
+  blocksChanged(): void {
+    this.plotPanel.refresh();
+    for (const fn of this.buildWatch) fn();
+  }
   hintAt(x: number, y: number): void {
     // 贴着屏幕边时收进来：上面留出顶栏（提示框底边至少在 96px），左右各留半个提示宽
     const half = this.hint.offsetWidth / 2 + 8;
@@ -202,6 +217,7 @@ export class GameApp implements SceneHost {
     this.net.close();
     this.nearby.closeAll();
     this.plotPanel.close();
+    this.buildPanel.close();
     this.scene?.clearWorld();
     this.slug = dest.slug;
     history.pushState(null, '', `/t/${dest.slug}${dest.entry ? '#' + encodeURIComponent(dest.entry) : ''}`);
@@ -236,7 +252,7 @@ export class GameApp implements SceneHost {
         case 'c': this.chat.add(e.scope, e.name, e.text); break;
         case 's': this.nearby.onSignal(e.from, e.data); break;
         case 'n': toast(e.text); break;
-        case 'bag': applyBag(e.inventory); break;
+        case 'bag': applyBag(e.inventory); this.buildPanel.setInventory(e.inventory); break;
         case 'p': this.plotPanel.update(e.plot); break;
         default: break;
       }
