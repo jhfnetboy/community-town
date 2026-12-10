@@ -35,7 +35,7 @@ export const ITEM_NAMES: Record<string, string> = {
   'mat:stone': '石头', 'mat:wood': '木头', 'mat:paper': '纸砖',
   ...Object.fromEntries(Object.values(CROPS).flatMap((c) => [[`seed:${c.id}`, `${c.name}种子`], [`crop:${c.id}`, c.name]])),
 };
-export const isItem = (id: string) => id in ITEM_NAMES;
+export const isItem = (id: string) => Object.hasOwn(ITEM_NAMES, id);
 export const seedOf = (item: string) => (item.startsWith('seed:') && CROPS[item.slice(5)] ? item.slice(5) : null);
 /** 不是建材返回 null；是该镇特产返回特价，否则原价。 */
 export function materialPrice(item: string, townSlug: string): number | null {

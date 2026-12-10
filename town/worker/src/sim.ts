@@ -124,7 +124,8 @@ export function nearestOpenCell(map: ParsedMap, extra: ReadonlySet<number> | und
       if (next < 0 || next >= n || seen.has(next)) continue;
       seen.add(next);
       if (open(next)) return next;
-      q.push(next);
+      // 只穿过玩家方块盖住的格往外找；地图本身的墙不能穿，否则会被推到墙另一侧（#24 F1）
+      if (extra?.has(next)) q.push(next);
     }
   }
   return -1;

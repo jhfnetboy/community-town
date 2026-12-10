@@ -134,12 +134,16 @@ r = await act(A, { t: 'build', op: 'place', plot: lot.id, cell: key(c2[0], h + 2
 check('悬空放不了', r?.k === 'n' && r.text.includes('放不了'), r?.text);
 r = await act(A, { t: 'build', op: 'place', plot: lot.id, cell: key(c2[0], h + 1, c2[1]), kind: 'wall' }, (e) => e.k === 'bd');
 check('塔上放墙（2 石头）', r?.k === 'bd', r?.text);
+const wallSeq = r?.block?.seq ?? 0;
 r = await act(A, { t: 'build', op: 'erase', plot: lot.id, cell: key(c2[0], h, c2[1]) });
 check('下面那块拆不了', r?.k === 'n' && r.text.includes('上面还有'), r?.text);
 r = await act(A, { t: 'build', op: 'erase', plot: lot.id, cell: key(c2[0], h + 1, c2[1]) }, (e) => e.k === 'bx');
 check('拆墙：全镇收到 bx', r?.k === 'bx' && !!(await B.waitFor((e) => e.k === 'bx' && e.cell === key(c2[0], h + 1, c2[1]))), r?.text);
 await sleep(200);
 check('拆墙退 1 石头', (await bag(A))['mat:stone'] === 1, JSON.stringify(await bag(A)));
+// 拆掉的是 seq 最大的那块；再放一块，序号不能复用它的
+r = await act(A, { t: 'build', op: 'place', plot: lot.id, cell: key(c2[0], h + 1, c2[1]), kind: 'stairs' }, (e) => e.k === 'bd');
+check('拆掉最上面一块后，新方块的 seq 不复用', r?.k === 'bd' && r.block.seq > wallSeq, `wall ${wallSeq} → ${r?.block?.seq}`);
 r = await act(A, { t: 'build', op: 'place', plot: lot.id, cell: key(cols[0][0] === c2[0] && cols[0][1] === c2[1] ? cols[1][0] : cols[0][0], 40, cols[0][1]), kind: 'fence' });
 check('越过高度上限放不了', r?.k === 'n', r?.text);
 
@@ -151,12 +155,12 @@ if (await B.walkTo(map, A.pos.x, A.pos.y)) {
 r = await act(A, { t: 'build', op: 'place', plot: 'constructor', cell: 0, kind: 'house' });
 check('不存在的地放不了', r?.k === 'n', r?.text);
 
-// 重连：方块表按 seq 回来（房子 + 塔）
+// 重连：方块表按 seq 回来（房子 + 塔 + 楼梯）
 A.ws.close();
 const A2 = new Player(A.name, 'a'); A2.token = A.token; A2.user = A.user;
 const w2 = await A2.connect('little-town');
 const mine = w2.blocks.filter((b) => b.plot === lot.id);
-check('重连后方块还在（房子、塔）', mine.length === 2 && mine.map((b) => b.kind).join() === 'house,tower' && mine[0].seq < mine[1].seq, JSON.stringify(mine));
+check('重连后方块还在（房子、塔、楼梯）', mine.length === 3 && mine.map((b) => b.kind).join() === 'house,tower,stairs' && mine[0].seq < mine[1].seq && mine[1].seq < mine[2].seq, JSON.stringify(mine));
 A2.ws.close(); B.ws.close();
 // 没有 build.json 的小镇（像素岛）不能盖房
 const B3 = new Player(B.name, 'b'); B3.token = B.token; B3.user = B.user;
