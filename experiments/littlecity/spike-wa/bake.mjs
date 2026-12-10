@@ -33,7 +33,9 @@ await page.evaluate(() => window.__bake.setBare(false));
 const cols = await page.evaluate(() => window.__bake.columns());
 const edges = await page.evaluate(() => window.__bake.edges());
 const code = await page.evaluate(() => window.__bake.code());
+const cellH = await page.evaluate(() => window.__bake.cellH);
 await browser.close();
+if (typeof cellH !== 'number' || !(cellH > 0)) throw new Error('页面没有导出 cellH');
 
 // 1. 碰撞：每个 32px 格子默认不能走；地面顶面从远到近、从低到高依次涂上去，格子中心落在哪一格顶面里就听它的。
 const grid = Array.from({ length: N }, () => new Array(N).fill('#'));
@@ -49,7 +51,80 @@ const paint = (x0, y0, x1, y1, v) => {
     }
 };
 const land = cols.filter((c) => c.h > 0).sort((a, b) => a.z - b.z || a.h - b.h);
-for (const c of land) { const [x0, y0, x1, y1] = rectOf(c); paint(x0, y0, x1, y1, c.walk ? '.' : '#'); }
+// 每个 2D 格子最终听哪一列地面：和碰撞涂色同一顺序（远到近、低到高，后画的盖住先画的）。
+// 只认格子中心真正落进顶面四边形的列；海、天空、墙外留空。
+const cellCol = new Array(N * N).fill(null);
+const cross2 = (ax, ay, bx, by) => ax * by - ay * bx;
+const insideQuad = (px, py, quad) => {
+  let sign = 0;
+  for (let k = 0; k < 4; k++) {
+    const [x1, y1] = quad[k], [x2, y2] = quad[(k + 1) % 4];
+    const c = (x2 - x1) * (py - y1) - (y2 - y1) * (px - x1);
+    if (c === 0) continue;
+    const s = c > 0 ? 1 : -1;
+    if (sign === 0) sign = s;
+    else if (s !== sign) return false;
+  }
+  return true;
+};
+for (const c of land) {
+  const [x0, y0, x1, y1] = rectOf(c);
+  paint(x0, y0, x1, y1, c.walk ? '.' : '#');
+  const j0 = Math.max(0, Math.floor(y0 / TILE)), j1 = Math.min(N, Math.ceil(y1 / TILE));
+  const i0 = Math.max(0, Math.floor(x0 / TILE)), i1 = Math.min(N, Math.ceil(x1 / TILE));
+  for (let j = j0; j < j1; j++) for (let i = i0; i < i1; i++) {
+    const cx = (i + 0.5) * TILE, cy = (j + 0.5) * TILE;
+    if (insideQuad(cx, cy, c.quad)) cellCol[j * N + i] = c;
+  }
+}
+// 格子中心在该列顶面四边形里的反双线性参数 (u 沿 +x，v 沿 +z)。四角顺序与 columns() 的 quad 一致。
+const invBilinear = (px, py, quad) => {
+  const [p00, p10, p11, p01] = quad;
+  const ex = p10[0] - p00[0], ey = p10[1] - p00[1];
+  const fx = p01[0] - p00[0], fy = p01[1] - p00[1];
+  const gx = p00[0] - p10[0] - p01[0] + p11[0], gy = p00[1] - p10[1] - p01[1] + p11[1];
+  const hx = px - p00[0], hy = py - p00[1];
+  const k2 = cross2(gx, gy, ex, ey);
+  const k1 = cross2(hx, hy, gx, gy) - cross2(ex, ey, fx, fy);
+  const k0 = cross2(hx, hy, fx, fy);
+  const rank = (u, v) => (u < 0 ? -u : u > 1 ? u - 1 : 0) + (v < 0 ? -v : v > 1 ? v - 1 : 0);
+  const candidates = [];
+  const pushU = (u) => {
+    if (!Number.isFinite(u)) return;
+    const denx = fx + u * gx, deny = fy + u * gy;
+    let v;
+    if (Math.abs(denx) >= Math.abs(deny)) {
+      if (Math.abs(denx) < 1e-14) return;
+      v = (hx - u * ex) / denx;
+    } else {
+      if (Math.abs(deny) < 1e-14) return;
+      v = (hy - u * ey) / deny;
+    }
+    if (Number.isFinite(v)) candidates.push([u, v]);
+  };
+  if (Math.abs(k2) < 1e-8) {
+    if (Math.abs(k1) >= 1e-14) pushU(-k0 / k1);
+  } else {
+    const disc = k1 * k1 - 4 * k2 * k0;
+    if (disc >= 0) {
+      const s = Math.sqrt(disc);
+      pushU((-k1 + s) / (2 * k2));
+      pushU((-k1 - s) / (2 * k2));
+    }
+  }
+  if (!candidates.length) return null;
+  candidates.sort((a, b) => rank(a[0], a[1]) - rank(b[0], b[1]));
+  return candidates[0];
+};
+const round5 = (n) => Math.round(n * 1e5) / 1e5;
+const liveCells = cellCol.map((c, idx) => {
+  if (!c) return null;
+  const i = idx % N, j = Math.floor(idx / N);
+  const uv = invBilinear((i + 0.5) * TILE, (j + 0.5) * TILE, c.quad);
+  if (!uv) return null;
+  return [round5(c.x + uv[0]), round5(c.h * cellH), round5(c.z + uv[1])];
+});
+const liveFilled = liveCells.reduce((n, c) => n + (c ? 1 : 0), 0);
 // 台阶：南北相邻、差一层、两边都能走且至少一边是路的，把中间露出来的崖面也算能走（游戏里那里画着台阶）。
 const at = new Map(cols.map((c) => [c.z * 48 + c.x, c]));
 let stairs = 0;
@@ -163,6 +238,16 @@ if (A.check) {
   await sharp(basePng).composite([{ input: redPng, blend: 'over' }, { input: fgPng, blend: 'over' }]).png().toFile(A.check);
 }
 
+fs.writeFileSync(path.join(out, 'live.json'), JSON.stringify({
+  version: 1,
+  code,
+  pose: POSE,
+  image: SIZE,
+  tile: TILE,
+  cols: N,
+  rows: N,
+  cells: liveCells,
+}));
 fs.writeFileSync(path.join(out, 'bake.json'), JSON.stringify({ cols: N, rows: N, tile: TILE }));
 fs.writeFileSync(path.join(out, 'walk.json'), JSON.stringify({ cols: N, rows: N, grid: grid.map((r) => r.join('')) }));
 fs.writeFileSync(path.join(out, 'doors.json'), JSON.stringify(doors));
@@ -229,4 +314,4 @@ const plotsOut = { tile: TILE, plots: kept.map((p, n) => ({ name: `plot-${n + 1}
 fs.writeFileSync(path.join(out, 'plots.json'), JSON.stringify(plotsOut));
 
 const walk = grid.flat().filter((v) => v !== '#').length;
-console.log(JSON.stringify({ out, tiles: N * N, walkable: walk, stairs, fenced, fgPx, diffPx, spawn: [si, sj], door: doorCells, entry: entryCells, codeChars: code.length, gardens: gardenCells.length, plots: plotsOut.plots.length }));
+console.log(JSON.stringify({ out, tiles: N * N, walkable: walk, stairs, fenced, fgPx, diffPx, spawn: [si, sj], door: doorCells, entry: entryCells, codeChars: code.length, gardens: gardenCells.length, plots: plotsOut.plots.length, live: liveFilled }));
