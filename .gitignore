@@ -1,6 +1,7 @@
 node_modules
 .DS_Store
 web/city/
+web/live/
 experiments/littlecity/out/
 experiments/littlecity/dist/
 experiments/littlecity/shots/
