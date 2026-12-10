@@ -55,13 +55,14 @@ check('甲用方向键走动', Math.hypot(after.x - before.x, after.y - before.y
 const seen = (await st(B)).others.find((o) => o.id === A.user.id);
 check('乙看到甲的新位置', !!seen && Math.hypot(seen.x - after.x, seen.y - after.y) < 40, seen ? `乙眼中 ${Math.round(seen.x)},${Math.round(seen.y)}` : '');
 
-// 门：小城镇 door-1 在格子 (53,75)。先在碰撞格上找路，再点路上「画面里看得到的最远一格」，前端自己寻路走过去。
+// 门：从地图里找通往像素岛的出口层（重新烘焙会挪位置，不写死）。先在碰撞格上找路，再点路上「画面里看得到的最远一格」，前端自己寻路走过去。
 const tmj = await (await fetch(`${BASE}/maps/little-town/town.tmj`)).json();
 const N = tmj.width * tmj.height, coll = new Set(), blocked = new Uint8Array(N);
 for (const ts of tmj.tilesets) for (const t of ts.tiles ?? []) if ((t.properties ?? []).some((q) => q.name === 'collides' && q.value === true)) coll.add(ts.firstgid + t.id);
 const flat = (ls) => ls.flatMap((l) => (l.type === 'group' ? flat(l.layers) : [l]));
 for (const l of flat(tmj.layers)) if (l.type === 'tilelayer') l.data.forEach((g, i) => { if (coll.has(g & 0x1fffffff)) blocked[i] = 1; });
-const W = tmj.width, doorCell = 75 * W + 53;
+const W = tmj.width;
+const doorCell = (() => { const l = flat(tmj.layers).find((x) => x.type === 'tilelayer' && (x.properties ?? []).some((q) => q.name === 'exitUrl' && String(q.value).includes('pixel-island'))); const i = l ? l.data.findIndex((g) => g !== 0) : -1; if (i < 0) throw new Error('小城镇没有通往像素岛的门'); return i; })();
 const route = (from) => { const prev = new Map([[from, -1]]), q = [from]; while (q.length) { const c = q.shift(); if (c === doorCell) break; const x = c % W, y = (c / W) | 0; for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const nc = (y + dy) * W + x + dx; if (x + dx >= 0 && x + dx < W && y + dy >= 0 && y + dy < tmj.height && !blocked[nc] && !prev.has(nc)) { prev.set(nc, c); q.push(nc); } } } if (!prev.has(doorCell)) return null; const p = []; for (let c = doorCell; c !== -1; c = prev.get(c)) p.unshift(c); return p; };
 let changed = false, clicks = 0;
 for (let i = 0; i < 30 && !changed; i++) {
@@ -71,7 +72,8 @@ for (let i = 0; i < 30 && !changed; i++) {
   const p = route(((s.me.y + 8) / 32 | 0) * W + (s.me.x / 32 | 0));
   if (!p) { console.log('  没有到门的路，当前', s.me); break; }
   let tgt = null;
-  for (const c of p) { const sc = await A.page.evaluate(([x, y]) => window.__town.toScreen(x, y), [(c % W) * 32 + 16, ((c / W) | 0) * 32 + 16]); if (sc.x > 30 && sc.y > 60 && sc.x < 1170 && sc.y < 770) tgt = sc; }
+  // 只点画布：被聊天框、「附近的人」面板挡住的格子点了也不会走
+  for (const c of p) { const sc = await A.page.evaluate(([x, y]) => { const q = window.__town.toScreen(x, y); return { ...q, canvas: document.elementFromPoint(q.x, q.y)?.tagName === 'CANVAS' }; }, [(c % W) * 32 + 16, ((c / W) | 0) * 32 + 16]); if (sc.canvas && sc.x > 30 && sc.y > 60 && sc.x < 1170 && sc.y < 770) tgt = sc; }
   if (!tgt) break;
   await A.page.mouse.click(tgt.x, tgt.y); clicks++;
   await sleep(2500);

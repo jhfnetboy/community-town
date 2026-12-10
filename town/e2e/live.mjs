@@ -277,8 +277,8 @@ const free = (sc) => sc.x > 40 && sc.y > 70 && sc.x < 1120 && sc.y < 760 && !(sc
 // 地块在 3D 地面上画出来：截图里有边框（用页面里 live 画布上的叠加层像素检查不方便，改为检查叠加层 canvas 上有白/彩色线条像素）
 check('3D 叠加层上画了地块和人物（叠加层非空）', await A.page.evaluate(() => { const o = document.querySelector('.live-box canvas:not(.live-canvas)'); if (!o) return false; const g = o.getContext('2d'); const d = g.getImageData(0, 0, o.width, o.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 0) n++; return n > 500; }));
 
-// 走到门：door-1 在格子 (53,75)
-const doorCell = 75 * W + 53;
+// 走到门：从地图里找通往像素岛的出口层（重新烘焙会挪位置，不写死）
+const doorCell = (() => { const l = flat(tmj.layers).find((x) => x.type === 'tilelayer' && (x.properties ?? []).some((q) => q.name === 'exitUrl' && String(q.value).includes('pixel-island'))); const i = l ? l.data.findIndex((g) => g !== 0) : -1; if (i < 0) throw new Error('小城镇没有通往像素岛的门'); return i; })();
 let changed = false, clicks = 0;
 for (let i = 0; i < 40 && !changed; i++) {
   const s = await st(A);

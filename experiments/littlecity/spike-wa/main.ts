@@ -14,7 +14,95 @@ import { terrainOf } from '@/terrain/terrain';
 import { islandOf } from '@/terrain/land';
 import { growTown } from '@/townmaker/index';
 import { key, unedge, edgeCells, keyX, keyY, keyZ, columnIndex, SIZE_X, SIZE_Z, CELL_H } from '@/core/grid';
-import type { World } from '@/core/world';
+import type { Edit, Terrain, World } from '@/core/world';
+
+/** 离广场最近的几栋房子、几棵树留下；更远的房子、树、风车、塔删掉。灯塔和码头不动。 */
+const KEEP_HOUSES = 10;
+const KEEP_TREES = 12;
+/** 风车和塔：切比雪夫距离不超过这么多格（广场那座钟楼）就留下。 */
+const NEAR_PLAZA = 5;
+
+function plazaColumns(world: World, terrain: Terrain): { x: number; z: number }[] {
+  const out: { x: number; z: number }[] = [];
+  for (let z = 0; z < SIZE_Z; z++) for (let x = 0; x < SIZE_X; x++) {
+    const h = terrain.height[columnIndex(x, z)]!;
+    if (h > 0 && world.floors.get(key(x, h, z)) === 'plaza') out.push({ x, z });
+  }
+  return out;
+}
+
+function chebPlaza(x: number, z: number, plazas: { x: number; z: number }[]): number {
+  let best = 99;
+  for (const p of plazas) best = Math.min(best, Math.max(Math.abs(x - p.x), Math.abs(z - p.z)));
+  return best;
+}
+
+/**
+ * seed 7 的后处理：广场、路、喷泉留着；房子按同色正交连通算一栋，留最近的约 10 栋
+ * （贴着广场的店铺和市政厅即使超出也留）；树留最近的 12 棵；更远的风车和塔删掉。
+ * 只产出 eraseBlock，交给 applyEdits 重放。
+ */
+function sparseEdits(world: World, terrain: Terrain): { edits: Edit[]; houses: number; trees: number } {
+  const plazas = plazaColumns(world, terrain);
+  if (plazas.length === 0) throw new Error('seed 7 has no plaza');
+  const houses: { cell: number; x: number; z: number; color: number }[] = [];
+  for (const [cell, b] of world.blocks) {
+    if (b.kind === 'house') houses.push({ cell, x: keyX(cell), z: keyZ(cell), color: b.color });
+  }
+  const parent = houses.map((_, i) => i);
+  const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i]!)));
+  for (let i = 0; i < houses.length; i++) for (let j = i + 1; j < houses.length; j++) {
+    const a = houses[i]!, b = houses[j]!;
+    if (a.color !== b.color) continue;
+    const dx = Math.abs(a.x - b.x), dz = Math.abs(a.z - b.z);
+    if ((dx === 0 && dz === 0) || (dx + dz === 1)) {
+      const ra = find(i), rb = find(j);
+      if (ra !== rb) parent[ra] = rb;
+    }
+  }
+  const groups = new Map<number, { cells: number[]; dist: number }>();
+  for (let i = 0; i < houses.length; i++) {
+    const g = find(i);
+    const h = houses[i]!;
+    let rec = groups.get(g);
+    if (!rec) groups.set(g, rec = { cells: [], dist: 99 });
+    rec.cells.push(h.cell);
+    rec.dist = Math.min(rec.dist, chebPlaza(h.x, h.z, plazas));
+  }
+  const ordered = [...groups.values()].sort((a, b) => a.dist - b.dist || a.cells[0]! - b.cells[0]!);
+  const keepHouse = new Set<number>();
+  for (const g of ordered.slice(0, KEEP_HOUSES)) for (const c of g.cells) keepHouse.add(c);
+  let keptGroups = Math.min(KEEP_HOUSES, ordered.length);
+  for (const g of ordered) {
+    if (g.dist > 2) continue;
+    const before = keepHouse.size;
+    for (const c of g.cells) keepHouse.add(c);
+    if (keepHouse.size !== before) keptGroups++;
+  }
+  const treeCols = new Map<string, number[]>();
+  for (const [cell, b] of world.blocks) {
+    if (b.kind !== 'tree') continue;
+    const id = `${keyX(cell)},${keyZ(cell)}`;
+    const list = treeCols.get(id);
+    if (list) list.push(cell);
+    else treeCols.set(id, [cell]);
+  }
+  const treeList = [...treeCols.entries()].map(([id, cells]) => {
+    const [x, z] = id.split(',').map(Number);
+    return { cells, dist: chebPlaza(x!, z!, plazas) };
+  }).sort((a, b) => a.dist - b.dist || a.cells[0]! - b.cells[0]!);
+  const keepTree = new Set<number>();
+  for (const t of treeList.slice(0, KEEP_TREES)) for (const c of t.cells) keepTree.add(c);
+  const drop: number[] = [];
+  for (const [cell, b] of world.blocks) {
+    const x = keyX(cell), z = keyZ(cell);
+    if (b.kind === 'house' && !keepHouse.has(cell)) drop.push(cell);
+    else if (b.kind === 'tree' && !keepTree.has(cell)) drop.push(cell);
+    else if ((b.kind === 'windmill' || b.kind === 'tower') && chebPlaza(x, z, plazas) > NEAR_PLAZA) drop.push(cell);
+  }
+  drop.sort((a, b) => keyY(b) - keyY(a) || b - a);
+  return { edits: drop.map((cell) => ({ type: 'eraseBlock', cell })), houses: keptGroups, trees: Math.min(KEEP_TREES, treeList.length) };
+}
 
 const canvas = document.getElementById('town') as HTMLCanvasElement;
 const q = new URLSearchParams(location.search);
@@ -30,7 +118,18 @@ if (code) {
   const base = terrainOf(world);
   world = applyEdits(world, base, growTown(base, seed)).world;
 }
-const terrain = islandOf(world, terrainOf(world));
+let terrain = islandOf(world, terrainOf(world));
+const sparseInfo = { erased: 0, houses: 0, trees: 0 };
+if (!code && seed === 7) {
+  const plan = sparseEdits(world, terrain);
+  const applied = applyEdits(world, terrain, plan.edits);
+  if (applied.applied !== plan.edits.length) throw new Error(`sparse erase ${applied.applied}/${plan.edits.length}`);
+  world = applied.world;
+  terrain = islandOf(world, terrainOf(world));
+  sparseInfo.erased = applied.applied;
+  sparseInfo.houses = plan.houses;
+  sparseInfo.trees = plan.trees;
+}
 
 // 去掉 blocks 和 edges 的副本：同一地形、同样的铺装，只少了立在地上的东西。
 const bareWorld = (): World => ({ ...world, blocks: new Map(), edges: new Map() });
@@ -128,5 +227,28 @@ function edges() {
   /** 当前机位下的世界点 → 画面像素。校验脚本用它把 live.json 投回格子中心。 */
   worldToScreen(p: [number, number, number]) { return view.worldToScreen(p as never); },
   code: () => encodeTown(world),
+  /** seed 7 删掉了多少块、留下几栋房子几棵树。分享码路径上全是 0。 */
+  sparse: () => sparseInfo,
+  /**
+   * 建房地上的菜地清掉，让这九列是裸地。只接受 [x, z]，高度用地形列高。
+   * 调用之后再截图、再 encodeTown，底图和小镇码才是同一份世界。
+   */
+  clearFloors(cells: [number, number][]) {
+    const edits: Edit[] = [];
+    const seen = new Set<string>();
+    for (const [x, z] of cells) {
+      const id = `${x},${z}`;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const h = terrain.height[columnIndex(x, z)]!;
+      const k = key(x, h, z);
+      if (world.floors.get(k) === 'garden') edits.push({ type: 'eraseFloor', cell: k });
+    }
+    const applied = applyEdits(world, terrain, edits);
+    if (applied.applied !== edits.length) throw new Error(`eraseFloor ${applied.applied}/${edits.length}`);
+    world = applied.world;
+    show();
+    return applied.applied;
+  },
   ready: true,
 };
