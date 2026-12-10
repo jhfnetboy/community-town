@@ -87,6 +87,14 @@ export function canonSpecialty(value: unknown): string {
   throw new CodedError('bad_request', '特产要是作物或它的种子，例如 tulip 或 seed:tulip');
 }
 
+/**
+ * 新建游客不限流的来源：本地 wrangler dev 把 CF-Connecting-IP 设成 127.0.0.1（没有这个头时记成 unknown）。
+ * 线上 Cloudflare 填的是访客的公网 IP，不会是回环地址，所以这里放行不影响线上。
+ */
+export function guestRateExempt(ip: string): boolean {
+  return ip === 'unknown' || ip === '127.0.0.1' || ip === '::1';
+}
+
 /** 固定窗口限流的一步：窗口过期或没有记录就从 1 重新计；已满返回 ok:false，计数不变。 */
 export function rateStep(row: { windowStart: number; n: number } | null, now: number, limit: number, windowMs: number): { ok: boolean; windowStart: number; n: number } {
   if (!row || now - row.windowStart >= windowMs) return { ok: true, windowStart: now, n: 1 };

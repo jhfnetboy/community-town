@@ -7,7 +7,7 @@ import type { DirectoryRpc, TownMeta } from '../../shared/directory-api';
 import { STARTER_KIT } from '../../shared/items';
 import {
   CodedError, canonSpecialty, checkIp, checkLabel, checkMove, checkNote, checkSkin, checkSlug, checkUuid,
-  cleanPersonName, freezeOffer, grant, rateStep, releaseOffer, sellToStation, settleOffer, takeFrom, giveTo,
+  cleanPersonName, freezeOffer, grant, guestRateExempt, rateStep, releaseOffer, sellToStation, settleOffer, takeFrom, giveTo,
   type Balances, type LedgerEntry, type OfferTerms,
 } from './market';
 
@@ -319,8 +319,8 @@ export class Directory extends DurableObject<Env> implements DirectoryRpc {
       if (existing) {
         this.#exec(`UPDATE users SET name = ?, skin = ? WHERE id = ?`, clean, chosen, id);
       } else {
-        // 本地开发没有 CF-Connecting-IP（统一记成 unknown），不限，免得 e2e 跑几轮就被挡；线上每个请求都带真实 IP。
-        if (cleanIp !== 'unknown') this.#consumeRate(`guest:${cleanIp}`, Date.now(), GUEST_LIMIT, '新建游客太频繁，请一小时后再试');
+        // 本地开发（回环地址或没有 IP 头）不限，免得 e2e 跑几轮就被挡；线上每个请求都带访客的真实 IP。
+        if (!guestRateExempt(cleanIp)) this.#consumeRate(`guest:${cleanIp}`, Date.now(), GUEST_LIMIT, '新建游客太频繁，请一小时后再试');
         this.#exec(`INSERT INTO users (id, name, skin, created) VALUES (?, ?, ?, ?)`, id, clean, chosen, Date.now());
         this.#applyLedger(grant({}, id, STARTER_KIT, 'starter').ledger);
       }
