@@ -44,6 +44,13 @@ await D.page.getByRole('button', { name: '缩小' }).click(); await D.page.getBy
 const z2 = (await st(D.page)).zoom;
 check('放大按钮', z1 > z0, `${z0} → ${z1}`);
 check('缩小按钮', z2 < z1, `${z1} → ${z2}`);
+// 点过缩放按钮后按空格，不能再触发一次缩放（按钮不能留着焦点）
+const zs0 = (await st(D.page)).zoom;
+await D.page.getByRole('button', { name: '放大' }).click(); await sleep(150);
+const zs1 = (await st(D.page)).zoom;
+for (let i = 0; i < 2; i++) { await D.page.keyboard.press('Space'); await sleep(150); }
+const zs2 = (await st(D.page)).zoom;
+check('点放大后按空格不会再缩放', zs1 > zs0 && zs2 === zs1, `${zs0} → ${zs1} → 空格两次后 ${zs2}`);
 for (let i = 0; i < 20; i++) await D.page.getByRole('button', { name: '缩小' }).click();
 check('缩小有下限 0.5', Math.abs((await st(D.page)).zoom - 0.5) < 1e-6);
 for (let i = 0; i < 20; i++) await D.page.getByRole('button', { name: '放大' }).click();

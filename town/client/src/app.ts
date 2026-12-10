@@ -56,8 +56,7 @@ export class GameApp implements SceneHost {
 
     const gameDiv = h('div', { id: 'game' });
     const zoomBox = h('div', { class: 'zoom' },
-      h('button', { class: 'zbtn', title: '放大', 'aria-label': '放大', onclick: () => this.zoom(1.25) }, '+'),
-      h('button', { class: 'zbtn', title: '缩小', 'aria-label': '缩小', onclick: () => this.zoom(0.8) }, '−'));
+      zoomBtn('放大', '+', () => this.zoom(1.25)), zoomBtn('缩小', '−', () => this.zoom(0.8)));
     add(root, gameDiv, this.top.el, this.chat.el, this.nearby.el, this.banner, this.hint, zoomBox);
     this.hint.addEventListener('click', () => this.scene?.interact());
 
@@ -89,8 +88,11 @@ export class GameApp implements SceneHost {
   exit(t: ExitTarget): void { this.switchTown(t); }
   openPlot(p: PlotState): void { this.plotPanel.open(p); }
   hintAt(x: number, y: number): void {
-    this.hint.style.left = `${Math.round(x)}px`;
-    this.hint.style.top = `${Math.round(y)}px`;
+    // 贴着屏幕边时收进来：上面留出顶栏（提示框底边至少在 96px），左右各留半个提示宽
+    const half = this.hint.offsetWidth / 2 + 8;
+    const cx = Math.min(Math.max(x, half), window.innerWidth - half);
+    this.hint.style.left = `${Math.round(cx)}px`;
+    this.hint.style.top = `${Math.round(Math.max(y, 96))}px`;
   }
   zoom(factor: number): void { this.scene?.zoomBy(factor); }
   plotHint(p: PlotState | null): void {
@@ -175,4 +177,13 @@ export class GameApp implements SceneHost {
       void this.scene?.loadTown({ slug: this.slug, mapUrl: OFFLINE_MAP, you: { id: this.myId, name: this.opts.session?.user.name ?? '游客', skin: this.opts.session?.user.skin ?? 'boy' }, spawn: { x: c.x, y: c.y - 8, d: 0 as Dir }, plots });
     } catch (e) { toast(`离线地图加载失败：${e instanceof Error ? e.message : String(e)}`); }
   }
+}
+
+/** 缩放按钮：不抢焦点。否则点过之后按空格（认领地块）会被浏览器当成再点一次按钮。 */
+function zoomBtn(label: string, text: string, act: () => void): HTMLButtonElement {
+  return h('button', {
+    class: 'zbtn', title: label, 'aria-label': label, tabIndex: -1,
+    onmousedown: (e: Event) => e.preventDefault(),
+    onclick: (e: Event) => { (e.currentTarget as HTMLElement).blur(); act(); },
+  }, text);
 }
