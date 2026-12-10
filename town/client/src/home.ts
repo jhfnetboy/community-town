@@ -1,11 +1,12 @@
 // 首页：小镇卡片列表 + 起名选角色。
 import { createSession, fetchAdmin, fetchTowns, loadSession, clearSession, specialtyLabel, type Stored } from './api';
-import { h, clear, toast, add, del } from './dom';
+import { h, clear, toast, add, del, langSelect } from './dom';
+import { getLang, t } from './i18n';
 import { listSkins, skinCss, skinUrl } from './skins';
 
 /** 起名 + 选角色表单。提交成功后回调 onDone(session)。 */
-export function loginForm(onDone: (s: Stored) => void, submitText = '开始'): HTMLElement {
-  const name = h('input', { class: 'name-input', maxLength: 16, placeholder: '给自己起个名字', autocomplete: 'off' }) as HTMLInputElement;
+export function loginForm(onDone: (s: Stored) => void, submitText = t('form.start')): HTMLElement {
+  const name = h('input', { class: 'name-input', maxLength: 16, placeholder: t('form.namePlaceholder'), autocomplete: 'off' }) as HTMLInputElement;
   const picker = h('div', { class: 'skins' });
   let skin = '';
   const msg = h('div', { class: 'form-msg' });
@@ -25,7 +26,7 @@ export function loginForm(onDone: (s: Stored) => void, submitText = '开始'): H
   });
   const go = async () => {
     const n = name.value.trim();
-    if (!n) { msg.textContent = '先起个名字吧'; name.focus(); return; }
+    if (!n) { msg.textContent = t('form.nameRequired'); name.focus(); return; }
     msg.textContent = '';
     try { onDone(await createSession(n, skin || 'boy')); }
     catch (e) { msg.textContent = e instanceof Error ? e.message : String(e); }
@@ -37,7 +38,7 @@ export function loginForm(onDone: (s: Stored) => void, submitText = '开始'): H
 export function renderHome(root: HTMLElement): void {
   clear(root);
   const sess = loadSession();
-  const cards = h('div', { class: 'cards' }, h('div', { class: 'dim' }, '正在读取小镇列表…'));
+  const cards = h('div', { class: 'cards' }, h('div', { class: 'dim' }, t('home.loadingTowns')));
   const who = h('div', { class: 'who' });
   let pendingSlug: string | null = null;
 
@@ -46,37 +47,39 @@ export function renderHome(root: HTMLElement): void {
     clear(who);
     const s = loadSession();
     if (s) {
-      add(who, h('p', null, '欢迎回来，', h('b', null, s.user.name), '！点下面任意小镇进入。'),
-        h('button', { class: 'btn small ghost', onclick: () => { clearSession(); renderWho(); } }, '换个名字'));
+      const [pre, post] = t('home.welcome', { name: '\u0000' }).split('\u0000');
+      add(who, h('p', null, pre, h('b', null, s.user.name), post),
+        h('button', { class: 'btn small ghost', onclick: () => { clearSession(); renderWho(); } }, t('home.rename')));
     } else {
-      add(who, h('p', null, '先起个名字、选个角色：'),
-        loginForm((st) => { renderWho(); if (pendingSlug) enter(pendingSlug); else toast(`你好，${st.user.name}`); }, '好了'));
+      add(who, h('p', null, t('home.nameFirst')),
+        loginForm((st) => { renderWho(); if (pendingSlug) enter(pendingSlug); else toast(t('home.hello', { name: st.user.name })); }, t('home.done')));
     }
   };
   renderWho();
 
   // 小镇编辑器链接只给管理员；拿不到身份就不显示
   const footer = h('footer', null);
-  if (loadSession()) void fetchAdmin().then((ok) => { if (ok) add(footer, h('a', { href: '/city/' }, '小镇编辑器')); });
+  if (loadSession()) void fetchAdmin().then((ok) => { if (ok) add(footer, h('a', { href: '/city/' }, t('home.editor'))); });
 
   add(root, h('main', { class: 'home' },
-    h('h1', null, '🏘 社区小镇'), h('div', { class: 'sub' }, 'Community Town'),
-    h('p', { class: 'lead' }, '一起在小镇里散步、聊天、种菜、赶集。'),
+    h('div', { class: 'lang-row' }, langSelect()),
+    h('h1', null, `🏘 ${t('home.title')}`), getLang() === 'en' ? null : h('div', { class: 'sub' }, 'Community Town'),
+    h('p', { class: 'lead' }, t('home.lead')),
     h('section', { class: 'card who-card' }, who),
-    h('h2', null, '选一个小镇'), cards,
+    h('h2', null, t('home.pickTown')), cards,
     footer));
 
   void fetchTowns().then((towns) => {
     clear(cards);
-    if (!towns.length) add(cards, h('div', { class: 'dim' }, '还没有小镇。'));
-    for (const t of towns) {
+    if (!towns.length) add(cards, h('div', { class: 'dim' }, t('home.noTowns')));
+    for (const tw of towns) {
       add(cards, h('div', { class: 'card town' },
-        h('div', { class: 'town-name' }, t.name),
-        h('div', { class: 'town-meta' }, t.specialty ? `特产 ${specialtyLabel(t.specialty)}` : '', h('span', { class: 'online' }, `● 在线 ${t.online}`)),
+        h('div', { class: 'town-name' }, tw.name),
+        h('div', { class: 'town-meta' }, tw.specialty ? t('home.specialty', { crop: specialtyLabel(tw.specialty) }) : '', h('span', { class: 'online' }, t('home.online', { n: tw.online }))),
         h('button', { class: 'btn', onclick: () => {
-          if (loadSession()) enter(t.slug);
-          else { pendingSlug = t.slug; toast('先起个名字再进来～'); who.scrollIntoView({ behavior: 'smooth' }); }
-        } }, sess ? '进入' : '进入')));
+          if (loadSession()) enter(tw.slug);
+          else { pendingSlug = tw.slug; toast(t('home.nameFirstToast')); who.scrollIntoView({ behavior: 'smooth' }); }
+        } }, t('home.enter'))));
     }
-  }).catch((e) => { clear(cards); add(cards, h('div', { class: 'dim' }, `小镇列表读取失败：${e instanceof Error ? e.message : String(e)}`)); });
+  }).catch((e) => { clear(cards); add(cards, h('div', { class: 'dim' }, t('home.townsFail', { msg: e instanceof Error ? e.message : String(e) }))); });
 }
