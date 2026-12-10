@@ -1,4 +1,5 @@
 // /api 的 HTTP 入口。鉴权在这里，数据在 Directory。错误一律 {error:{code,message}}。
+import { isAdminUid } from './admin';
 import { parseTmj, type Tmj } from '../../shared/tmj';
 import { safeEqual, signSession, tokenOf, verifySession } from './auth';
 import type { DirectoryApi } from './directory';
@@ -227,14 +228,14 @@ async function postSession(req: Request, env: Env): Promise<Response> {
   const uid = old?.uid ?? crypto.randomUUID();
   const bundle = await directoryStub(env).upsertUser(uid, name, skin, clientIp(req));
   const token = await signSession(env.SECRET, { uid: bundle.user.id, name: bundle.user.name, skin: bundle.user.skin });
-  return json({ token, user: bundle.user, inventory: bundle.inventory });
+  return json({ token, user: bundle.user, inventory: bundle.inventory, admin: isAdminUid(env.ADMIN_UIDS, bundle.user.id) });
 }
 
 async function getMe(req: Request, env: Env): Promise<Response> {
   const session = await requireUser(req, env);
   const me = await directoryStub(env).me(session.uid);
   if (!me) throw new CodedError('not_found', '没有这个用户');
-  return json(me);
+  return json({ ...me, admin: isAdminUid(env.ADMIN_UIDS, session.uid) });
 }
 
 async function postApplication(req: Request, env: Env): Promise<Response> {
