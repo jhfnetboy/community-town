@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  CLIENT_ID, authorizeUrl, b64u, checkDiscovery, cookieOf, issuerOf, newLoginState, openState, safeReturn, sealState,
+  CLIENT_ID, authorizeUrl, b64u, checkDiscovery, cookieHeader, cookieName, cookieOf, issuerOf, newLoginState, openState, safeReturn, sealState,
   verifyIdToken, type Jwk,
 } from '../src/oidc';
 
@@ -28,7 +28,7 @@ describe('verifyIdToken', () => {
   it('签名、iss、aud、nonce 都对就返回 (iss, sub)；aud 可以是数组', async () => {
     const { priv, jwk } = await keyPair();
     expect(await verifyIdToken(await mint(priv, good()), [jwk], ISS, 'n1', NOW)).toEqual({ iss: ISS, sub: 'user-1' });
-    expect(await verifyIdToken(await mint(priv, good({ aud: ['other', CLIENT_ID] })), [jwk], ISS, 'n1', NOW)).toEqual({ iss: ISS, sub: 'user-1' });
+    expect(await verifyIdToken(await mint(priv, good({ aud: ['other', CLIENT_ID], azp: CLIENT_ID })), [jwk], ISS, 'n1', NOW)).toEqual({ iss: ISS, sub: 'user-1' });
   });
 
   it('别的密钥签的、改过载荷的、alg 不是 EdDSA 的都拒绝', async () => {
@@ -53,6 +53,10 @@ describe('verifyIdToken', () => {
     await expect(bad({ iat: NOW + 120 })).rejects.toThrow('iat');
     await expect(bad({}, 'other-nonce')).rejects.toThrow('nonce');
     await expect(bad({ sub: '' })).rejects.toThrow('sub');
+    await expect(bad({ aud: ['other', 'pilothouse-macos'] })).rejects.toThrow('aud');
+    await expect(bad({ aud: ['other', CLIENT_ID] })).rejects.toThrow('azp missing');
+    await expect(bad({ nbf: NOW + 120 })).rejects.toThrow('not yet valid');
+    await expect(bad({ nbf: 'soon' })).rejects.toThrow('not yet valid');
   });
 });
 
@@ -72,6 +76,17 @@ describe('登录状态', () => {
     for (const bad of ['//evil.example/x', 'https://evil.example', '/\\evil.example', 'javascript:alert(1)', 42, '/a\nb']) {
       expect(safeReturn(bad)).toBe('/');
     }
+  });
+
+  it('https 下登录状态 cookie 用 __Host- 前缀：Secure、Path=/、不带 Domain', () => {
+    const c = cookieHeader('v', 600, true);
+    expect(c.startsWith('__Host-ct_oidc=v;')).toBe(true);
+    expect(c).toContain('; Secure');
+    expect(c).toContain('; Path=/;');
+    expect(c).toContain('HttpOnly');
+    expect(c).not.toMatch(/Domain=/i);
+    expect(cookieName(true)).toBe('__Host-ct_oidc');
+    expect(cookieHeader('', 0, false)).toBe('ct_oidc=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax');
   });
 
   it('cookie 按名字取值', () => {

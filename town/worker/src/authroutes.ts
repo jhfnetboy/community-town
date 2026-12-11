@@ -1,16 +1,17 @@
 // Passport 登录的两个入口：
 //   POST /api/auth/start  （可带游客会话令牌）→ { url }，并种下签名的登录状态 cookie
 //   GET  /auth/callback   → 换令牌、验 id_token、绑定或建用户、签我们的会话，写进 localStorage 后回原页面
-import { signSession, tokenOf, verifySession } from './auth';
+import { signSession, verifySession } from './auth';
+import { clientIp } from './api';
 import { isAdminUid } from './admin';
 import { directoryOf, type Env } from './env';
 import type { DirectoryApi } from './directory';
 import {
-  CALLBACK_PATH, STATE_TTL_SEC, authorizeUrl, checkDiscovery, cookieOf, issuerOf, newLoginState, openState, safeReturn,
+  CALLBACK_PATH, STATE_TTL_SEC, cookieHeader, cookieName, authorizeUrl, checkDiscovery, cookieOf, issuerOf, newLoginState, openState, safeReturn,
   sameText, sealState, verifyIdToken, type Discovery, type Jwk,
 } from './oidc';
 
-const COOKIE = 'ct_oidc';
+
 /** 发现文档和 JWKS 在一个 isolate 里缓存 10 分钟；验签找不到 kid 时强制刷新一次（密钥轮换）。 */
 const CACHE_MS = 10 * 60_000;
 let cache: { issuer: string; at: number; disc: Discovery; keys: Jwk[] } | null = null;
@@ -32,15 +33,11 @@ async function provider(issuer: string, fresh = false): Promise<{ disc: Discover
 }
 
 const dirOf = (env: Env) => directoryOf(env) as unknown as DurableObjectStub<DirectoryApi & Rpc.DurableObjectBranded>;
-const clientIp = (req: Request) => req.headers.get('CF-Connecting-IP') ?? '';
 
 function jsonRes(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...headers } });
 }
 
-function cookieHeader(value: string, maxAge: number, secure: boolean): string {
-  return `${COOKIE}=${value}; Path=${CALLBACK_PATH}; Max-Age=${maxAge}; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}`;
-}
 
 /** 回调页：把会话写进 localStorage（和前端 api.ts 的 ct.session 同一格式），再回到原页面。失败时显示一句话和返回链接。 */
 function landing(req: Request, body: { session?: unknown; ret: string; error?: string }): Response {
@@ -68,10 +65,19 @@ export async function startLogin(req: Request, env: Env): Promise<Response> {
   if (req.method !== 'POST') return jsonRes({ error: { code: 'method_not_allowed', message: '只支持 POST' } }, 405);
   const issuer = issuerOf(env.PASSPORT_ISSUER);
   if (!issuer) return jsonRes({ error: { code: 'identity_provider_unconfigured', message: '登录服务没有配置' } }, 503);
+  // 只接受本站页面发起的 JSON 请求：外站表单（text/plain、无预检）发不出 application/json，
+  // 带了外站 Origin 的也拒绝。游客令牌只从 Authorization 头取，不从 URL 取。
+  const origin = req.headers.get('Origin');
+  if ((origin !== null && origin !== new URL(req.url).origin)
+    || !(req.headers.get('Content-Type') ?? '').toLowerCase().startsWith('application/json')) {
+    return jsonRes({ error: { code: 'forbidden', message: '只能从本站发起登录' } }, 403);
+  }
+  const auth = req.headers.get('Authorization');
+  const bearer = auth?.startsWith('Bearer ') ? auth.slice(7).trim() : null;
   let ret = '/';
   try { ret = safeReturn(((await req.json()) as { return?: unknown } | null)?.return); } catch { /* 空体就回首页 */ }
   // 浏览器里的游客：令牌有效才认，首次登录时绑定它
-  const guest = (await verifySession(env.SECRET, tokenOf(req)))?.uid ?? null;
+  const guest = (await verifySession(env.SECRET, bearer))?.uid ?? null;
   let disc: Discovery;
   try { ({ disc } = await provider(issuer)); } catch (e) {
     console.error('oidc discovery failed', e);
@@ -87,7 +93,7 @@ export async function startLogin(req: Request, env: Env): Promise<Response> {
 
 export async function finishLogin(req: Request, env: Env): Promise<Response> {
   const url = new URL(req.url);
-  const st = await openState(env.SECRET, cookieOf(req.headers.get('Cookie'), COOKIE));
+  const st = await openState(env.SECRET, cookieOf(req.headers.get('Cookie'), cookieName(url.protocol === 'https:')));
   if (!st) return landing(req, { ret: '/', error: 'Sign-in expired. Please try again.' });
   const fail = (why: string, e?: unknown) => {
     console.error('oidc callback', why, e ?? '');

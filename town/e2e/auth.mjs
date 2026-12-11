@@ -18,11 +18,17 @@ const check = (name, ok, info = '') => { results.push({ name, ok }); console.log
 const b64u = (b) => Buffer.from(b).toString('base64url');
 
 // ───────────── 假发行方 ─────────────
-const kp = await webcrypto.subtle.generateKey({ name: 'Ed25519' }, true, ['sign', 'verify']);
-const pub = await webcrypto.subtle.exportKey('jwk', kp.publicKey);
+let kp = await webcrypto.subtle.generateKey({ name: 'Ed25519' }, true, ['sign', 'verify']);
+let pub = await webcrypto.subtle.exportKey('jwk', kp.publicKey);
 const other = await webcrypto.subtle.generateKey({ name: 'Ed25519' }, true, ['sign', 'verify']);
 // 每次运行换一个 kid：worker 会缓存 JWKS，kid 不变时上一轮的公钥会被拿来验这一轮的签名
-const KID = `k-${randomUUID()}`;
+let KID = `k-${randomUUID()}`;
+/** 换一把新密钥和新 kid（模拟发行方轮换密钥） */
+async function rotateKey() {
+  kp = await webcrypto.subtle.generateKey({ name: 'Ed25519' }, true, ['sign', 'verify']);
+  pub = await webcrypto.subtle.exportKey('jwk', kp.publicKey);
+  KID = `k-${randomUUID()}`;
+}
 const codes = new Map(); // code → { challenge, nonce, redirect, sub }
 /** 下一次授权登录成谁；tamper 用来造坏令牌 */
 let nextSub = 'alice';
@@ -145,6 +151,26 @@ try {
   const ok = await login({ token: g.token });
   const replay = await fetch(ok.callback, { headers: { Cookie: ok.cookie }, redirect: 'manual' });
   check('同一个授权码不能用第二次', ok.status === 200 && replay.status === 400);
+  // 6. 只接受本站发起的 JSON 请求；令牌只从 Authorization 头取
+  const raw = (headers, path = '/api/auth/start') => fetch(BASE + path, { method: 'POST', headers, body: '{}' }).then((r) => r.status);
+  check('外站 Origin 发起登录被拒（403）', await raw({ 'Content-Type': 'application/json', Origin: 'https://evil.example' }) === 403);
+  check('text/plain 发起登录被拒（403）', await raw({ 'Content-Type': 'text/plain' }) === 403);
+  check('本站 Origin 的 JSON 请求可以发起', await raw({ 'Content-Type': 'application/json', Origin: new URL(BASE).origin }) === 200);
+  const urlTok = await guest('游客丁');
+  nextSub = `erin-${Date.now()}`;
+  const st = await fetch(`${BASE}/api/auth/start?token=${encodeURIComponent(urlTok.token)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+  const ck = (st.headers.get('set-cookie') ?? '').split(';')[0];
+  const cb = (await fetch((await st.json()).url, { redirect: 'manual' })).headers.get('location');
+  const html = await (await fetch(cb, { headers: { Cookie: ck } })).text();
+  const viaUrl = JSON.parse(/var d=(\{.*?\});\n/.exec(html)?.[1] ?? 'null');
+  check('URL 里的令牌不算数（不绑这个游客，新建用户）', !!viaUrl?.session?.user?.id && viaUrl.session.user.id !== urlTok.user.id, viaUrl?.session?.user?.id);
+
+  // 7. 发行方轮换密钥：worker 缓存的 JWKS 里没有新 kid，要刷新一次再验
+  await rotateKey();
+  nextSub = `frank-${Date.now()}`;
+  const rotated = await login({ token: (await guest('游客戊')).token });
+  check('发行方换了密钥后还能登录（刷新 JWKS）', rotated.status === 200 && !!rotated.d?.session, String(rotated.status));
+
   const evilRet = await login({ token: g.token, ret: '//evil.example/x' });
   check('回跳地址是外站时改回首页', evilRet.d?.ret === '/', evilRet.d?.ret);
 } finally {

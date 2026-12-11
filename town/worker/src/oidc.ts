@@ -101,6 +101,18 @@ export async function openState(secret: string, sealed: string | null | undefine
   } catch { return null; }
 }
 
+/**
+ * 登录状态 cookie。https 下用 __Host- 前缀：浏览器只接受本源站、Secure、Path=/、不带 Domain 的写入，
+ * 同一父域下的兄弟子域没法塞进自己的登录状态（否则可以让受害者首次登录绑到攻击者的游客）。
+ * 本地 http 开发不能用 __Host-，退回普通名字。
+ */
+export const cookieName = (secure: boolean) => (secure ? '__Host-ct_oidc' : 'ct_oidc');
+
+/** 写登录状态 cookie 的 Set-Cookie 值；maxAge 为 0 即清除。 */
+export function cookieHeader(value: string, maxAge: number, secure: boolean): string {
+  return `${cookieName(secure)}=${value}; Path=/; Max-Age=${maxAge}; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}`;
+}
+
 /** 从 Cookie 头里取一个 cookie 的值。 */
 export function cookieOf(header: string | null, name: string): string | null {
   if (!header) return null;
@@ -174,8 +186,11 @@ export async function verifyIdToken(
   const aud = c.aud;
   if (!(aud === CLIENT_ID || (Array.isArray(aud) && aud.includes(CLIENT_ID)))) throw new Error('id_token aud mismatch');
   if (c.azp !== undefined && c.azp !== CLIENT_ID) throw new Error('id_token azp mismatch');
+  // 多个受众时必须由 azp 指明是发给我们的（OIDC Core 3.1.3.7）
+  if (Array.isArray(aud) && aud.length > 1 && c.azp !== CLIENT_ID) throw new Error('id_token azp missing');
   if (typeof c.exp !== 'number' || c.exp <= nowSec) throw new Error('id_token expired');
   if (typeof c.iat !== 'number' || c.iat > nowSec + 60) throw new Error('id_token iat in the future');
+  if (c.nbf !== undefined && (typeof c.nbf !== 'number' || c.nbf > nowSec + 60)) throw new Error('id_token not yet valid');
   if (typeof c.nonce !== 'string' || !sameText(c.nonce, nonce)) throw new Error('id_token nonce mismatch');
   if (typeof c.sub !== 'string' || c.sub.length < 1 || c.sub.length > 255) throw new Error('id_token sub invalid');
   return { iss: issuer, sub: c.sub };
