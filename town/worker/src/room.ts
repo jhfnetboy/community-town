@@ -421,6 +421,26 @@ export class TownRoom extends DurableObject<Env> {
   }
 
   /**
+   * 后台改了小镇特产后调用：更新本房间缓存的特产（影响收成），不用等 DO 重启。
+   * 房间还没加载地图时这里设了也会被下一次 loadMap 用 Directory 的新值覆盖，结果一样。
+   */
+  async adminSetSpecialty(specialty: string | null): Promise<void> {
+    this.specialty = specialty;
+  }
+
+  /** 管理员：只读列出这个小镇的地块（含每块地上的方块数）。 */
+  async adminListPlots(slug: string): Promise<{ id: string; kind: 'garden' | 'lot'; owner: string | null; ownerName: string | null; crop: string | null; blocks: number }[]> {
+    await this.ensureMap(slug);
+    const counts = new Map<string, number>();
+    for (const r of this.ctx.storage.sql.exec<{ plot_id: string; n: number }>('SELECT plot_id, COUNT(*) AS n FROM lot_blocks GROUP BY plot_id').toArray()) counts.set(String(r.plot_id), Number(r.n));
+    const rows = this.plotRows();
+    return (this.map?.plots ?? []).filter((p) => p.kind === 'garden' || p.kind === 'lot').map((p) => {
+      const r = rows.get(p.id);
+      return { id: p.id, kind: p.kind as 'garden' | 'lot', owner: r?.owner ?? null, ownerName: r?.owner_name ?? null, crop: r?.crop ?? null, blocks: counts.get(p.id) ?? 0 };
+    });
+  }
+
+  /**
    * 管理员：把一块地恢复成无主（作物一起清掉）。只通过 Worker 里要管理员令牌的接口经 RPC 调用，客户端的 WebSocket 碰不到。
    * 地块正在播种 / 收获时返回 busy，不和玩家的操作抢。
    * 地上的方块一并删掉，不退建材（和清作物一样，管理员操作）。
