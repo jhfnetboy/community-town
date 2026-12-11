@@ -1,5 +1,5 @@
 // 首页：小镇卡片列表 + 起名选角色。
-import { createSession, fetchAccount, fetchTowns, loadSession, clearSession, specialtyLabel, startPassportLogin, type Stored } from './api';
+import { createSession, fetchAccount, fetchTowns, loadSession, clearSession, signOut, specialtyLabel, startPassportLogin, type Stored } from './api';
 import { h, clear, toast, add, del, langSelect } from './dom';
 import { getLang, t } from './i18n';
 import { listSkins, skinCss, skinUrl } from './skins';
@@ -50,11 +50,30 @@ export function renderHome(root: HTMLElement): void {
     if (s) {
       const [pre, post] = t('home.welcome', { name: '\u0000' }).split('\u0000');
       const acct = h('span', { class: 'who-account' });
+      let linked = false;
+      // 已登录的人「换个名字」只改名（带着原令牌调 /api/session，uid 不变）；游客照旧清掉会话重新起名
+      const rename = () => {
+        if (!linked) { clearSession(); renderWho(); return; }
+        const input = h('input', { class: 'name-input', maxLength: 16, value: s.user.name, autocomplete: 'off' }) as HTMLInputElement;
+        const msg = h('div', { class: 'form-msg' });
+        const save = async () => {
+          const n = input.value.trim();
+          if (!n) { msg.textContent = t('form.nameRequired'); return; }
+          try { await createSession(n, s.user.skin); renderWho(); } catch (e) { msg.textContent = e instanceof Error ? e.message : String(e); }
+        };
+        input.addEventListener('keydown', (e) => { if (e.key === 'Enter') void save(); });
+        clear(who);
+        add(who, h('div', { class: 'login rename' }, input, msg,
+          h('button', { class: 'btn big', onclick: () => void save() }, t('home.done')),
+          h('button', { class: 'btn small ghost', onclick: renderWho }, t('auth.cancel'))));
+        input.focus();
+      };
       add(who, h('p', null, pre, h('b', null, s.user.name), post),
-        h('button', { class: 'btn small ghost', onclick: () => { clearSession(); renderWho(); } }, t('home.rename')), acct);
+        h('button', { class: 'btn small ghost', onclick: rename }, t('home.rename')), acct);
       void fetchAccount().then((a) => {
-        add(acct, a.linked ? h('span', { class: 'dim' }, ` ${t('auth.signedIn')}`)
-          : h('button', { class: 'btn small', title: t('auth.signInTip'), onclick: signIn }, t('auth.signIn')));
+        linked = a.linked;
+        if (a.linked) add(acct, h('span', { class: 'dim' }, ` ${t('auth.signedIn')} `), h('button', { class: 'btn small ghost', onclick: () => { signOut(); renderWho(); } }, t('auth.signOut')));
+        else add(acct, h('button', { class: 'btn small', title: t('auth.signInTip'), onclick: signIn }, t('auth.signIn')));
       });
     } else {
       add(who, h('p', null, t('home.nameFirst')),

@@ -191,6 +191,24 @@ try {
     await page.waitForSelector('.who-card .who-account .dim', { timeout: 10000 });
     const after = await page.evaluate(() => ({ id: JSON.parse(localStorage.getItem('ct.session')).user.id, text: document.querySelector('.who-account')?.textContent }));
     check('浏览器里点登录：回到首页、显示已登录、还是原来的游客', after.id === before && /Signed in/.test(after.text ?? ''), JSON.stringify({ before, after }));
+    // 已登录的人「换个名字」：只改名，uid 不变、仍是已登录
+    await page.click('.who-card button:has-text("Change name")');
+    // 改名框没出现（比如退化成清会话）时记失败、接着往下测，不让超时把整轮打断
+    if (await page.waitForSelector('.who-card .rename .name-input', { timeout: 5000 }).then(() => true, () => false)) {
+      await page.fill('.who-card .rename .name-input', 'Renamed');
+      await page.click('.who-card .rename .btn.big');
+      await page.waitForSelector('.who-card .who-account .dim', { timeout: 10000 });
+    }
+    const renamed = await page.evaluate(() => ({ s: JSON.parse(localStorage.getItem('ct.session') ?? 'null') ?? { user: {} }, shown: document.querySelector('.who-card b')?.textContent }));
+    check('已登录的人换名字：只改名，uid 不变、仍显示已登录', renamed.s.user.id === before && renamed.s.user.name === 'Renamed' && renamed.shown === 'Renamed', JSON.stringify(renamed));
+    // 退出登录：本机忘掉会话，回到起名表单；再点「已有账号」登录，拿回同一个用户（名字是改过的）
+    await page.click('.who-card button:has-text("Sign out")');
+    const out = await page.evaluate(() => ({ s: localStorage.getItem('ct.session'), form: !!document.querySelector('.who-card .name-input') }));
+    check('退出登录：本机没有会话、回到起名表单', out.s === null && out.form, JSON.stringify(out));
+    await Promise.all([page.waitForURL(`${BASE}/`, { timeout: 15000 }), page.click('text=Already have an iDoris account? Sign in')]);
+    await page.waitForSelector('.who-card .who-account .dim', { timeout: 10000 });
+    const back = await page.evaluate(() => JSON.parse(localStorage.getItem('ct.session')).user);
+    check('退出后再登录：回到同一个用户（保留改过的名字）', back.id === before && back.name === 'Renamed', JSON.stringify(back));
     const page2 = await browser.newPage();
     await page2.goto(`${BASE}/?lang=en`);
     await Promise.all([page2.waitForURL(`${BASE}/`, { timeout: 15000 }), page2.click('text=Already have an iDoris account? Sign in')]);
@@ -207,6 +225,9 @@ try {
     await page3.waitForSelector('.who-card .who-account button', { timeout: 10000 });
     await page3.goto(`${BASE}/t/pixel-island?lang=en`);
     const guestTop = await page3.waitForSelector('.topbar .tb-account button', { timeout: 20000 }).then((e) => e.textContent()).catch(() => null);
+    await Promise.all([page2.waitForURL(`${BASE}/`, { timeout: 15000 }), page2.click('.topbar .tb-account button:has-text("Sign out")')]);
+    const topOut = await page2.evaluate(() => localStorage.getItem('ct.session'));
+    check('小镇顶栏退出登录：回首页、本机没有会话', topOut === null, String(topOut));
     check('小镇顶栏：已登录显示「已登录」，游客显示「登录」按钮', /Signed in/.test(linkedTop ?? '') && /Sign in/.test(guestTop ?? ''), JSON.stringify({ linkedTop, guestTop }));
   } finally { await browser.close(); }
 } finally {
