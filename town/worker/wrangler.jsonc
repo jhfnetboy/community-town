@@ -23,6 +23,6 @@
   "routes": [
     { "pattern": "town.aastar.io", "custom_domain": true }
   ],
-  "vars": { "PUBLIC_ORIGIN": "https://town.aastar.io" },
+  "vars": { "PUBLIC_ORIGIN": "https://town.aastar.io", "PASSPORT_ISSUER": "https://passport.idoris.ai" },
   "observability": { "enabled": true }
 }

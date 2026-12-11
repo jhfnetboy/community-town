@@ -1,4 +1,5 @@
 // Worker 入口：路由、鉴权、地图文件、静态资源。
+import { finishLogin, startLogin } from './authroutes';
 import type { Env } from './env';
 import { verifySession, tokenOf } from './auth';
 import { SLUG_RE } from '../../shared/protocol';
@@ -78,6 +79,8 @@ export default {
     try {
       if (p.startsWith('/ws/')) return await serveWs(req, env, url);
       if (p.startsWith('/maps/')) return await serveMap(req, env, url);
+      if (p === '/api/auth/start') return await startLogin(req, env);
+      if (p === '/auth/callback') return await finishLogin(req, env);
       if (p === '/api' || p.startsWith('/api/')) return await handleApi(req, env, url);
       if (/^\/t\/[^/]+\/?$/.test(p)) {
         // 前端单页：取 / 对应的 index.html（直接取 /index.html 会被静态资源重定向到 /）
