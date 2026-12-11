@@ -49,6 +49,11 @@ export interface DirectoryApi extends DirectoryRpc {
   createTown(communityId: string, town: { slug: string; name: string; specialty: string }): Promise<TownView>;
   requestDoor(fromSlug: string, toSlug: string, entry: string, communityId: string): Promise<DoorView>;
   acceptDoor(id: string, communityId: string): Promise<DoorView>;
+  listDoors(): Promise<DoorView[]>;
+  /** 后台用：scope 是能管的社区 id 列表，'all' = 平台管理员。归属在事务里校验。 */
+  updateTown(slug: string, patch: { name?: unknown; specialty?: unknown }, scope: string[] | 'all'): Promise<TownView>;
+  acceptDoorManaged(id: string, scope: string[] | 'all'): Promise<DoorView>;
+  rotateCommunityKey(communityId: string): Promise<{ communityId: string; apiKey: string }>;
   market(): Promise<{ offers: OfferView[] }>;
   createOffer(uid: string, give: string, giveQty: number, want: string, wantQty: number, town: string): Promise<{ offer: OfferView; inventory: { [item: string]: number } }>;
   takeOffer(uid: string, offerId: string): Promise<{ offer: OfferView; inventory: { [item: string]: number } }>;
@@ -623,6 +628,67 @@ export class Directory extends DurableObject<Env> implements DirectoryRpc {
       const wrote = this.#exec(`UPDATE doors SET status = 'open' WHERE id = ? AND status = 'pending'`, doorId);
       if (wrote !== 1) throw new CodedError('conflict', '这扇门已经处理过');
       return doorView({ ...row, status: 'open' });
+    });
+  }
+
+  async listDoors(): Promise<DoorView[]> {
+    return this.#tx(() => this.#rows<DoorRow>(`SELECT id, from_slug, to_slug, entry, status FROM doors ORDER BY rowid`).map(doorView));
+  }
+
+  /** 改小镇的名字 / 特产。只改 towns 表里的社区小镇；内置小镇 409；不在 scope 里 403。 */
+  async updateTown(slug: string, patch: { name?: unknown; specialty?: unknown }, scope: string[] | 'all'): Promise<TownView> {
+    const code = checkSlug(slug);
+    const name = patch?.name === undefined ? undefined : checkLabel(patch.name, 1, 40, '小镇名字');
+    const specialty = patch?.specialty === undefined ? undefined : canonSpecialty(patch.specialty);
+    if (name === undefined && specialty === undefined) throw new CodedError('bad_request', '要改什么？给 name 或 specialty');
+    const builtins = await this.#loadBuiltins();
+    return this.#tx(() => {
+      const row = this.#rows<{ community_id: string }>(`SELECT community_id FROM towns WHERE slug = ?`, code)[0];
+      if (!row) {
+        if (!builtins.some((item) => item.slug === code)) throw new CodedError('not_found', '没有这个小镇');
+        if (scope !== 'all') throw new CodedError('forbidden', '内置小镇只有平台管理员能管');
+        throw new CodedError('conflict', '内置小镇不能在这里改');
+      }
+      if (scope !== 'all' && !scope.includes(String(row.community_id))) throw new CodedError('forbidden', '这个小镇不属于你管理的社区');
+      if (name !== undefined) this.#exec(`UPDATE towns SET name = ? WHERE slug = ?`, name, code);
+      if (specialty !== undefined) this.#exec(`UPDATE towns SET specialty = ? WHERE slug = ?`, specialty, code);
+      const view = this.#compose(builtins).find((town) => town.slug === code);
+      if (!view) throw new CodedError('not_found', '没有这个小镇');
+      return view;
+    });
+  }
+
+  /** 后台接受门：接受方要能管 to_slug 那个小镇；平台管理员（'all'）可以接受指向内置小镇的门。 */
+  async acceptDoorManaged(id: string, scope: string[] | 'all'): Promise<DoorView> {
+    const doorId = checkUuid(id, '门');
+    const builtins = await this.#loadBuiltins();
+    return this.#tx(() => {
+      const row = this.#rows<DoorRow>(`SELECT id, from_slug, to_slug, entry, status FROM doors WHERE id = ?`, doorId)[0];
+      if (!row) throw new CodedError('not_found', '没有这扇门');
+      if (scope !== 'all') {
+        const owner = this.#rows<{ community_id: string }>(`SELECT community_id FROM towns WHERE slug = ?`, String(row.to_slug))[0];
+        if (!owner || !scope.includes(String(owner.community_id))) throw new CodedError('forbidden', '只有对面小镇的管理员能接受这扇门');
+      } else if (!this.#metaOf(String(row.to_slug), builtins)) {
+        throw new CodedError('not_found', '对面的小镇不存在');
+      }
+      if (String(row.status) !== 'pending') throw new CodedError('conflict', '这扇门已经处理过');
+      if (this.#exec(`UPDATE doors SET status = 'open' WHERE id = ? AND status = 'pending'`, doorId) !== 1) {
+        throw new CodedError('conflict', '这扇门已经处理过');
+      }
+      return doorView({ ...row, status: 'open' });
+    });
+  }
+
+  /** 重置社区 API key：只存哈希，旧 key 立即作废。 */
+  async rotateCommunityKey(communityId: string): Promise<{ communityId: string; apiKey: string }> {
+    const cid = checkUuid(communityId, '社区');
+    const bytes = new Uint8Array(32);
+    crypto.getRandomValues(bytes);
+    const apiKey = hex(bytes);
+    const hash = await sha256Hex(apiKey);
+    return this.#tx(() => {
+      if (this.#exec(`UPDATE communities SET api_key_hash = ? WHERE id = ?`, hash, cid) < 1) throw new CodedError('not_found', '没有这个社区');
+      return { communityId: cid, apiKey };
     });
   }
 

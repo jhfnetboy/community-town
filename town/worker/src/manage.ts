@@ -5,9 +5,10 @@
 // 每个接口都在这里先校验角色，Directory 只做数据层的校验。
 import { isAdminUid } from './admin';
 import { verifySession } from './auth';
-import type { CommunityView, DirectoryApi } from './directory';
+import type { CommunityView, DirectoryApi, TownView } from './directory';
 import { directoryOf, type Env } from './env';
-import { CodedError } from './market';
+import { CodedError, checkSlug } from './market';
+import type { TownRoom } from './room';
 
 export interface Manager {
   uid: string;
@@ -43,6 +44,22 @@ export function requirePlatform(m: Manager): void {
 export function canManageCommunity(m: Manager, communityId: string | null): boolean {
   return m.platform || (!!communityId && m.communities.some((c) => c.id === communityId));
 }
+
+/** 后台看到的小镇形状（前端约定，不要加字段） */
+const manageTown = (t: TownView) => ({ slug: t.slug, name: t.name, specialty: t.specialty, communityId: t.communityId, builtin: t.communityId === null });
+
+/** 能管的社区 id 列表；平台管理员是 'all' */
+const scopeOf = (m: Manager): string[] | 'all' => (m.platform ? 'all' : m.communities.map((c) => c.id));
+
+/** 取小镇并校验权限：没有 404，没权限 403（内置小镇 communityId 为 null，只有平台管理员过得去） */
+async function townFor(m: Manager, dir: ReturnType<typeof dirOf>, slugRaw: string): Promise<TownView> {
+  const town = await dir.townDetail(checkSlug(slugRaw));
+  if (!town) throw new CodedError('not_found', '没有这个小镇');
+  if (!canManageCommunity(m, town.communityId)) throw new CodedError('forbidden', '这个小镇不属于你管理的社区');
+  return town;
+}
+
+const roomOf = (env: Env, slug: string) => env.TOWN_ROOM.get(env.TOWN_ROOM.idFromName(slug)) as unknown as DurableObjectStub<TownRoom>;
 
 async function body(req: Request): Promise<Record<string, unknown>> {
   const text = await req.text();
@@ -94,6 +111,55 @@ export async function routeManage(req: Request, env: Env, path: string): Promise
   if (post && match) {
     requirePlatform(m);
     return json(await dir.removeCommunityAdmin(part(match[1]), part(match[2])));
+  }
+
+  // ───── 小镇、地块（社区管理员只能管自己社区的） ─────
+  if (get && path === '/api/manage/towns') {
+    const towns = (await dir.listTowns()).filter((t) => canManageCommunity(m, t.communityId));
+    return json({ towns: towns.map(manageTown) });
+  }
+  match = /^\/api\/manage\/towns\/([^/]+)\/plots$/.exec(path);
+  if (get && match) {
+    const town = await townFor(m, dir, part(match[1]));
+    let plots;
+    try { plots = await roomOf(env, town.slug).adminListPlots(town.slug); } catch (e) { console.error('manage plots', town.slug, e); throw new CodedError('not_found', '这个小镇还没有地图'); }
+    return json({ plots });
+  }
+  match = /^\/api\/manage\/towns\/([^/]+)\/plots\/([^/]+)\/release$/.exec(path);
+  if (post && match) {
+    const town = await townFor(m, dir, part(match[1]));
+    const plotId = part(match[2]);
+    if (!/^[A-Za-z0-9_-]{1,40}$/.test(plotId)) throw new CodedError('bad_request', '地块编号不合法');
+    let r;
+    try { r = await roomOf(env, town.slug).adminReleasePlot(town.slug, plotId); } catch (e) { console.error('manage release', town.slug, e); throw new CodedError('not_found', '这个小镇还没有地图'); }
+    if (!r.ok) throw new CodedError(r.code === 'busy' ? 'conflict' : 'not_found', r.code === 'busy' ? '这块地正忙，请稍后再试' : '没有这块地');
+    return json({ released: r.released, plot: r.plot });
+  }
+  match = /^\/api\/manage\/towns\/([^/]+)$/.exec(path);
+  if (post && match) {
+    const slug = checkSlug(part(match[1]));
+    const b = await body(req);
+    // 归属和内置小镇的判断在 Directory 事务里做
+    const town = await dir.updateTown(slug, { name: b.name, specialty: b.specialty }, scopeOf(m));
+    if (b.specialty !== undefined) await roomOf(env, slug).adminSetSpecialty(town.specialty);
+    return json(manageTown(town));
+  }
+
+  // ───── 门 ─────
+  if (get && path === '/api/manage/doors') {
+    const owner = new Map((await dir.listTowns()).map((t) => [t.slug, t.communityId]));
+    const doors = (await dir.listDoors()).filter((d) => m.platform || canManageCommunity(m, owner.get(d.fromSlug) ?? null) || canManageCommunity(m, owner.get(d.toSlug) ?? null));
+    return json({ doors });
+  }
+  match = /^\/api\/manage\/doors\/([^/]+)\/accept$/.exec(path);
+  if (post && match) return json(await dir.acceptDoorManaged(part(match[1]), scopeOf(m)));
+
+  // ───── API key ─────
+  match = /^\/api\/manage\/communities\/([^/]+)\/rotate-key$/.exec(path);
+  if (post && match) {
+    const id = part(match[1]);
+    if (!canManageCommunity(m, id)) throw new CodedError('forbidden', '只能重置自己社区的 key');
+    return json(await dir.rotateCommunityKey(id));
   }
   return null;
 }
