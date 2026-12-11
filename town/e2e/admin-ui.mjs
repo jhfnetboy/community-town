@@ -60,6 +60,32 @@ try {
   check('平台管理员首页：footer 有「管理后台」入口', await pa.locator('footer a[href="/admin"]').count() === 1);
   check('已登录用户首页：显示自己的用户 ID', (await text(pa, '.who-id code.uid')) === ADMIN_UID);
 
+  // 3. 后台：申请区块、批准后显示一次性 key
+  await pa.goto(`${BASE}/admin?lang=en`);
+  const item = pa.locator('.admin-item', { hasText: appName });
+  await item.waitFor({ timeout: 10000 }).catch(() => null);
+  check('平台管理员后台看到待处理申请', await item.count() === 1);
+  await item.locator('button:has-text("Approve")').click().catch(() => null);
+  await pa.waitForSelector('text=You will not see it again', { timeout: 10000 }).catch(() => null);
+  const keyShown = await pa.locator('text=You will not see it again').count();
+  const apiKey = (await pa.locator('code').allTextContents()).find((s) => /^[0-9a-f]{64}$/.test(s.trim()))?.trim();
+  check('批准后显示一次性 API key', keyShown >= 1 && !!apiKey, apiKey ? 'key …' : 'no key');
+
+  // 4. 用 key 建一个社区小镇；在后台指派 Bob 为社区管理员
+  const slug = `ui-${String(run).slice(-6)}`;
+  const town = await fetch(`${BASE}/api/towns`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Api-Key': apiKey ?? '' }, body: JSON.stringify({ slug, name: 'UI Town', specialty: 'carrot' }) });
+  check('用后台给出的 key 能建小镇', town.status === 201, String(town.status));
+  await pa.reload();
+  const comm = pa.locator('.admin-item', { hasText: slug }).filter({ has: pa.locator('.admin-uid-input') });
+  await comm.waitFor({ timeout: 10000 }).catch(() => null);
+  await comm.locator('.admin-uid-input').fill(bob.user.id).catch(() => null);
+  await comm.locator('button:has-text("Assign admin")').click().catch(() => null);
+  await pa.waitForFunction((id) => [...document.querySelectorAll('code.uid')].some((c) => c.textContent === id), bob.user.id, { timeout: 10000 }).catch(() => null);
+  check('后台按用户 ID 指派 Bob 为社区管理员', (await call('/api/manage/me', { token: bob.token })).status === 200);
+  // 平台管理员自己不管任何社区，也能在「社区」区块里重置任何社区的 key
+  await pa.locator('.admin-item', { hasText: appName }).locator('button:has-text("Reset API key")').waitFor({ timeout: 10000 }).catch(() => null);
+  check('平台管理员能看到每个社区的「重置 API key」', await pa.locator('.admin-item', { hasText: appName }).locator('button:has-text("Reset API key")').count() === 1);
+
 } finally {
   await browser.close();
   passport.close();
