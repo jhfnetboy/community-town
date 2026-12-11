@@ -5,6 +5,7 @@ import { safeEqual, signSession, tokenOf, verifySession } from './auth';
 import type { DirectoryApi } from './directory';
 import { directoryOf, type Env } from './env';
 import type { TownRoom } from './room';
+import { routeManage } from './manage';
 import { CodedError, checkLabel, checkNote, checkSkin, checkSlug, cleanPersonName } from './market';
 
 const STATUS: Record<string, number> = {
@@ -181,6 +182,11 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
 
 async function route(req: Request, env: Env, path: string): Promise<Response> {
   const dir = () => directoryStub(env);
+  if (path.startsWith('/api/manage/')) {
+    const res = await routeManage(req, env, path);
+    if (res) return res;
+    throw new CodedError('not_found', '没有这个接口');
+  }
   if (req.method === 'POST' && path === '/api/session') return postSession(req, env);
   if (req.method === 'GET' && path === '/api/me') return getMe(req, env);
   if (req.method === 'GET' && path === '/api/towns') {

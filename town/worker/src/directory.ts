@@ -24,7 +24,19 @@ export interface OfferView {
   id: string; uid: string; give: string; giveQty: number; want: string; wantQty: number;
   town: string; status: string; created: number;
 }
+export interface ApplicationView {
+  id: string; name: string; contact: string; note: string; status: string; created: number; communityId: string | null;
+}
+export interface CommunityView { id: string; name: string; admins: { uid: string; name: string }[]; towns: string[] }
+/** 后台用的身份：是否已绑 Passport、管理哪些社区。平台管理员由 Worker 按 ADMIN_UIDS 判断，不在这里。 */
+export interface ManagerView { linked: boolean; communities: { id: string; name: string }[] }
 export interface DirectoryApi extends DirectoryRpc {
+  managerOf(uid: string): Promise<ManagerView>;
+  listApplications(): Promise<ApplicationView[]>;
+  rejectApplication(id: string): Promise<{ id: string; status: 'rejected' }>;
+  listCommunities(): Promise<CommunityView[]>;
+  addCommunityAdmin(communityId: string, uid: string): Promise<{ communityId: string; uid: string; name: string }>;
+  removeCommunityAdmin(communityId: string, uid: string): Promise<{ removed: boolean }>;
   upsertUser(uid: string, name: string, skin: string, ip: string): Promise<UserBundle>;
   linkIdentity(issuer: string, sub: string, guestUid: string | null, ip: string): Promise<LinkResult>;
   isLinked(uid: string): Promise<boolean>;
@@ -124,6 +136,9 @@ export class Directory extends DurableObject<Env> implements DirectoryRpc {
       `CREATE TABLE IF NOT EXISTS identities (
         issuer TEXT NOT NULL, sub TEXT NOT NULL, uid TEXT NOT NULL UNIQUE, created INTEGER NOT NULL,
         PRIMARY KEY (issuer, sub))`,
+      // 社区管理员：平台管理员在后台按用户 ID 指派。一个人可以管几个社区，一个社区可以有几个管理员。
+      `CREATE TABLE IF NOT EXISTS community_admins (
+        community_id TEXT NOT NULL, uid TEXT NOT NULL, created INTEGER NOT NULL, PRIMARY KEY (community_id, uid))`,
       `CREATE TABLE IF NOT EXISTS rate (ip TEXT PRIMARY KEY, window_start INTEGER NOT NULL, n INTEGER NOT NULL)`,
     ];
     for (const stmt of tables) sql.exec(stmt);
@@ -466,6 +481,81 @@ export class Directory extends DurableObject<Env> implements DirectoryRpc {
       this.#exec(`UPDATE applications SET status = 'approved', community_id = ? WHERE id = ?`, communityId, appId);
       return { communityId, name: String(row.name), apiKey };
     });
+  }
+
+  async managerOf(uid: string): Promise<ManagerView> {
+    const id = checkUuid(uid, '用户');
+    return this.#tx(() => ({
+      linked: !!this.#rows(`SELECT uid FROM identities WHERE uid = ?`, id)[0],
+      communities: this.#rows<{ id: string; name: string }>(
+        `SELECT c.id AS id, c.name AS name FROM community_admins a JOIN communities c ON c.id = a.community_id WHERE a.uid = ? ORDER BY c.name`, id,
+      ).map((r) => ({ id: String(r.id), name: String(r.name) })),
+    }));
+  }
+
+  /** 最新的在前，最多 200 张 */
+  async listApplications(): Promise<ApplicationView[]> {
+    return this.#tx(() => this.#rows<Record<string, SqlStorageValue>>(
+      `SELECT id, name, contact, note, status, created, community_id FROM applications ORDER BY created DESC LIMIT 200`,
+    ).map((r) => ({
+      id: String(r.id), name: String(r.name), contact: String(r.contact), note: String(r.note), status: String(r.status),
+      created: Number(r.created), communityId: r.community_id == null ? null : String(r.community_id),
+    })));
+  }
+
+  async rejectApplication(id: string): Promise<{ id: string; status: 'rejected' }> {
+    const appId = checkUuid(id, '申请');
+    return this.#tx(() => {
+      if (!this.#rows(`SELECT id FROM applications WHERE id = ?`, appId)[0]) throw new CodedError('not_found', '没有这张申请');
+      if (this.#exec(`UPDATE applications SET status = 'rejected' WHERE id = ? AND status = 'pending'`, appId) !== 1) {
+        throw new CodedError('conflict', '这张申请已经处理过');
+      }
+      return { id: appId, status: 'rejected' as const };
+    });
+  }
+
+  async listCommunities(): Promise<CommunityView[]> {
+    return this.#tx(() => {
+      const admins = new Map<string, { uid: string; name: string }[]>();
+      for (const r of this.#rows<Record<string, SqlStorageValue>>(
+        `SELECT a.community_id AS cid, a.uid AS uid, u.name AS name FROM community_admins a JOIN users u ON u.id = a.uid ORDER BY a.created`,
+      )) {
+        const list = admins.get(String(r.cid)) ?? [];
+        list.push({ uid: String(r.uid), name: String(r.name) });
+        admins.set(String(r.cid), list);
+      }
+      const towns = new Map<string, string[]>();
+      for (const r of this.#rows<Record<string, SqlStorageValue>>(`SELECT slug, community_id FROM towns ORDER BY slug`)) {
+        const list = towns.get(String(r.community_id)) ?? [];
+        list.push(String(r.slug));
+        towns.set(String(r.community_id), list);
+      }
+      return this.#rows<{ id: string; name: string }>(`SELECT id, name FROM communities ORDER BY name`).map((c) => ({
+        id: String(c.id), name: String(c.name), admins: admins.get(String(c.id)) ?? [], towns: towns.get(String(c.id)) ?? [],
+      }));
+    });
+  }
+
+  /** 指派社区管理员。对方必须是已绑 Passport 的用户（进后台本来就要登录）。重复指派不报错。 */
+  async addCommunityAdmin(communityId: string, uid: string): Promise<{ communityId: string; uid: string; name: string }> {
+    const cid = checkUuid(communityId, '社区');
+    const id = checkUuid(uid, '用户');
+    return this.#tx(() => {
+      if (!this.#rows(`SELECT id FROM communities WHERE id = ?`, cid)[0]) throw new CodedError('not_found', '没有这个社区');
+      const user = this.#rows<{ name: string }>(`SELECT name FROM users WHERE id = ?`, id)[0];
+      if (!user) throw new CodedError('not_found', '没有这个用户');
+      if (!this.#rows(`SELECT uid FROM identities WHERE uid = ?`, id)[0]) {
+        throw new CodedError('conflict', '这个用户还没登录 iDoris Passport，先让他登录一次');
+      }
+      this.#exec(`INSERT OR IGNORE INTO community_admins (community_id, uid, created) VALUES (?, ?, ?)`, cid, id, Date.now());
+      return { communityId: cid, uid: id, name: String(user.name) };
+    });
+  }
+
+  async removeCommunityAdmin(communityId: string, uid: string): Promise<{ removed: boolean }> {
+    const cid = checkUuid(communityId, '社区');
+    const id = checkUuid(uid, '用户');
+    return this.#tx(() => ({ removed: this.#exec(`DELETE FROM community_admins WHERE community_id = ? AND uid = ?`, cid, id) > 0 }));
   }
 
   async communityByKey(key: string): Promise<{ id: string; name: string } | null> {
