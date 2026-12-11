@@ -55,9 +55,21 @@ export async function fetchTowns(): Promise<TownItem[]> {
   }));
 }
 
-/** 当前用户是不是管理员（读 /api/me 的 admin）；没登录或出错都当 false */
-export async function fetchAdmin(): Promise<boolean> {
-  try { return ((await api<Record<string, unknown>>('/api/me')) ?? {}).admin === true; } catch { return false; }
+/** 当前用户的身份：是不是管理员、有没有绑 iDoris Passport（读 /api/me）；没登录或出错都当 false */
+export async function fetchAccount(): Promise<{ admin: boolean; linked: boolean }> {
+  try {
+    const me = (await api<Record<string, unknown>>('/api/me')) ?? {};
+    return { admin: me.admin === true, linked: me.linked === true };
+  } catch { return { admin: false, linked: false }; }
+}
+
+/**
+ * 用 iDoris Passport 登录：服务端返回授权地址后整页跳过去，登录完回到当前页面。
+ * 带着当前游客的令牌（api() 自动加），首次登录会绑定这个游客。
+ */
+export async function startPassportLogin(): Promise<void> {
+  const r = await api<{ url: string }>('/api/auth/start', { method: 'POST', body: { return: location.pathname + location.hash } });
+  location.assign(r.url);
 }
 
 export type Inventory = Record<string, number>;
