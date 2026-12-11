@@ -6,6 +6,8 @@
 //   node e2e/auth.mjs [--base http://127.0.0.1:8787] [--issuer-port 9911]
 import http from 'node:http';
 import { createHash, randomUUID, webcrypto } from 'node:crypto';
+import path from 'node:path';
+import { createRequire } from 'node:module';
 
 const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i > 0 ? process.argv[i + 1] : d; };
 const BASE = arg('base', 'http://127.0.0.1:8787');
@@ -173,6 +175,40 @@ try {
 
   const evilRet = await login({ token: g.token, ret: '//evil.example/x' });
   check('回跳地址是外站时改回首页', evilRet.d?.ret === '/', evilRet.d?.ret);
+  // 8. 真浏览器：首页起名成游客 → 点「登录」→ 发行方 → 回到首页，显示已登录、uid 不变
+  const here = path.dirname(new URL(import.meta.url).pathname);
+  const { chromium } = createRequire(path.join(here, '../../experiments/papercraft/island-bake/package.json'))('playwright');
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.goto(`${BASE}/?lang=en`);
+    await page.fill('.name-input', 'Web guest');
+    await page.click('.who-card .btn.big');
+    await page.waitForSelector('.who-card .who-account button', { timeout: 10000 });
+    const before = await page.evaluate(() => JSON.parse(localStorage.getItem('ct.session')).user.id);
+    nextSub = `web-${Date.now()}`;
+    await Promise.all([page.waitForURL(`${BASE}/`, { timeout: 15000 }), page.click('.who-card .who-account button')]);
+    await page.waitForSelector('.who-card .who-account .dim', { timeout: 10000 });
+    const after = await page.evaluate(() => ({ id: JSON.parse(localStorage.getItem('ct.session')).user.id, text: document.querySelector('.who-account')?.textContent }));
+    check('浏览器里点登录：回到首页、显示已登录、还是原来的游客', after.id === before && /Signed in/.test(after.text ?? ''), JSON.stringify({ before, after }));
+    const page2 = await browser.newPage();
+    await page2.goto(`${BASE}/?lang=en`);
+    await Promise.all([page2.waitForURL(`${BASE}/`, { timeout: 15000 }), page2.click('text=Already have an iDoris account? Sign in')]);
+    await page2.waitForFunction(() => !!localStorage.getItem('ct.session'), null, { timeout: 10000 });
+    const other = await page2.evaluate(() => JSON.parse(localStorage.getItem('ct.session')).user.id);
+    check('新页面没起名直接登录同一账号：拿回同一个用户', other === before, `${other} vs ${before}`);
+    // 小镇里的顶栏：已登录的显示「已登录」；新游客显示「登录」按钮
+    await page2.goto(`${BASE}/t/pixel-island?lang=en`);
+    const linkedTop = await page2.waitForSelector('.topbar .tb-account .dim', { timeout: 20000 }).then((e) => e.textContent()).catch(() => null);
+    const page3 = await browser.newPage();
+    await page3.goto(`${BASE}/?lang=en`);
+    await page3.fill('.name-input', 'Web guest 2');
+    await page3.click('.who-card .btn.big');
+    await page3.waitForSelector('.who-card .who-account button', { timeout: 10000 });
+    await page3.goto(`${BASE}/t/pixel-island?lang=en`);
+    const guestTop = await page3.waitForSelector('.topbar .tb-account button', { timeout: 20000 }).then((e) => e.textContent()).catch(() => null);
+    check('小镇顶栏：已登录显示「已登录」，游客显示「登录」按钮', /Signed in/.test(linkedTop ?? '') && /Sign in/.test(guestTop ?? ''), JSON.stringify({ linkedTop, guestTop }));
+  } finally { await browser.close(); }
 } finally {
   server.close();
 }

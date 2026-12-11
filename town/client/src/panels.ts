@@ -2,7 +2,7 @@
 import { CHAT_MAX } from '../../shared/protocol';
 import type { PlotState } from '../../shared/protocol';
 import { CROPS, ITEM_NAMES, MATERIALS, MATERIAL_SPECIALTY, SEED_PRICE, materialPrice, plotCost, sellPriceOf, stageOf, stationPrice } from '../../shared/items';
-import { api, cropName, fetchInventory, fetchMarket, itemLabel, sellCrop, type Inventory, type TownItem } from './api';
+import { api, cropName, startPassportLogin, fetchInventory, fetchMarket, itemLabel, sellCrop, type Inventory, type TownItem } from './api';
 import { clear, h, modal, toast, add, del, langSelect } from './dom';
 import { t } from './i18n';
 
@@ -17,6 +17,8 @@ export class TopBar {
   private viewBox = h('span', { class: 'tb-view hide' });
   /** 小镇编辑器链接：只有管理员才显示 */
   private editor = h('a', { class: 'tb-link hide', href: '/city/', target: '_blank', rel: 'noopener' }, t('home.editor'));
+  /** 登录按钮：没绑 Passport 时显示，绑了显示「已登录」 */
+  private account = h('span', { class: 'tb-account' });
 
   constructor(onGo: (slug: string) => void, private onBag: () => void, private onMarket: () => void, userName: string) {
     this.select.addEventListener('change', () => {
@@ -31,6 +33,7 @@ export class TopBar {
       this.viewBox,
       h('span', { class: 'grow' }),
       h('span', { class: 'tb-user' }, userName),
+      this.account,
       langSelect(),
       h('button', { class: 'btn small', onclick: () => this.onBag() }, t('top.bag')),
       h('button', { class: 'btn small', onclick: () => this.onMarket() }, t('top.market')));
@@ -42,6 +45,12 @@ export class TopBar {
     this.setTowns(towns);
   }
   setAdmin(on: boolean): void { this.editor.classList.toggle('hide', !on); }
+  setLinked(linked: boolean): void {
+    clear(this.account);
+    add(this.account, linked
+      ? h('span', { class: 'dim', title: t('auth.signInTip') }, t('auth.signedIn'))
+      : h('button', { class: 'btn small', title: t('auth.signInTip'), onclick: () => void startPassportLogin().catch((e) => toast(e instanceof Error ? e.message : String(e))) }, t('auth.signIn')));
+  }
   setOnline(n: number): void { this.online.textContent = t('top.online', { n }); }
   /** 显示当前视角并可切换；mode 传 null 表示这个小镇没有 3D，整个隐藏 */
   setViewToggle(mode: '2d' | '3d' | null, onPick: (m: '2d' | '3d') => void): void {

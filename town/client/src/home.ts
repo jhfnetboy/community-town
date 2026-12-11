@@ -1,5 +1,5 @@
 // 首页：小镇卡片列表 + 起名选角色。
-import { createSession, fetchAdmin, fetchTowns, loadSession, clearSession, specialtyLabel, type Stored } from './api';
+import { createSession, fetchAccount, fetchTowns, loadSession, clearSession, specialtyLabel, startPassportLogin, type Stored } from './api';
 import { h, clear, toast, add, del, langSelect } from './dom';
 import { getLang, t } from './i18n';
 import { listSkins, skinCss, skinUrl } from './skins';
@@ -43,23 +43,30 @@ export function renderHome(root: HTMLElement): void {
   let pendingSlug: string | null = null;
 
   const enter = (slug: string) => { location.href = `/t/${encodeURIComponent(slug)}`; };
+  const signIn = () => void startPassportLogin().catch((e) => toast(e instanceof Error ? e.message : String(e)));
   const renderWho = () => {
     clear(who);
     const s = loadSession();
     if (s) {
       const [pre, post] = t('home.welcome', { name: '\u0000' }).split('\u0000');
+      const acct = h('span', { class: 'who-account' });
       add(who, h('p', null, pre, h('b', null, s.user.name), post),
-        h('button', { class: 'btn small ghost', onclick: () => { clearSession(); renderWho(); } }, t('home.rename')));
+        h('button', { class: 'btn small ghost', onclick: () => { clearSession(); renderWho(); } }, t('home.rename')), acct);
+      void fetchAccount().then((a) => {
+        add(acct, a.linked ? h('span', { class: 'dim' }, ` ${t('auth.signedIn')}`)
+          : h('button', { class: 'btn small', title: t('auth.signInTip'), onclick: signIn }, t('auth.signIn')));
+      });
     } else {
       add(who, h('p', null, t('home.nameFirst')),
-        loginForm((st) => { renderWho(); if (pendingSlug) enter(pendingSlug); else toast(t('home.hello', { name: st.user.name })); }, t('home.done')));
+        loginForm((st) => { renderWho(); if (pendingSlug) enter(pendingSlug); else toast(t('home.hello', { name: st.user.name })); }, t('home.done')),
+        h('button', { class: 'btn small ghost', onclick: signIn }, t('auth.haveAccount')));
     }
   };
   renderWho();
 
   // 小镇编辑器链接只给管理员；拿不到身份就不显示
   const footer = h('footer', null);
-  if (loadSession()) void fetchAdmin().then((ok) => { if (ok) add(footer, h('a', { href: '/city/' }, t('home.editor'))); });
+  if (loadSession()) void fetchAccount().then((a) => { if (a.admin) add(footer, h('a', { href: '/city/' }, t('home.editor'))); });
 
   add(root, h('main', { class: 'home' },
     h('div', { class: 'lang-row' }, langSelect()),

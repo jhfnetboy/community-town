@@ -4,7 +4,7 @@ import type { ClientMsg, Dir, Ev, PlotState, ServerMsg } from '../../shared/prot
 import { SLUG_RE } from '../../shared/protocol';
 import { parseTmj, cellCenter, type Tmj } from '../../shared/tmj';
 import type { ExitTarget } from '../../shared/exits';
-import { clearSession, fetchAdmin, fetchTowns, type Stored, type TownItem } from './api';
+import { clearSession, fetchAccount, fetchTowns, type Stored, type TownItem } from './api';
 import { h, toast, add, del } from './dom';
 import { t } from './i18n';
 import { Net } from './net';
@@ -61,7 +61,7 @@ export class GameApp implements SceneHost {
       },
     });
     this.top = new TopBar((s) => this.switchTown({ slug: s, entry: null }), () => void openBag(() => this.slug, (item, qty) => this.send({ t: 'buy', item, qty })), () => openMarket(this.myId), name);
-    if (!opts.offline) void fetchAdmin().then((ok) => this.top.setAdmin(ok));
+    if (!opts.offline) void fetchAccount().then((a) => { this.top.setAdmin(a.admin); this.top.setLinked(a.linked); });
     this.chat = new ChatPanel(
       (text, scope) => { this.send({ t: 'chat', text, scope }); },
       (e) => { this.send({ t: 'emote', e }); this.scene?.showMyEmote(e); });
