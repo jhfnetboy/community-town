@@ -3,6 +3,7 @@ import { api, loadSession, startPassportLogin } from './api';
 import { add, clear, h, langSelect, toast } from './dom';
 import { t } from './i18n';
 import { msg, type ManageMe } from './admin-kit';
+import { mountCommunitySections } from './admin-communities';
 
 function gate(root: HTMLElement, message: string): void {
   clear(root);
@@ -28,6 +29,7 @@ function paint(page: HTMLElement, me: ManageMe): void {
       h('div', null, roles.join(' · ') || t('admin.none'))),
     h('div', { class: 'admin-tools' }, langSelect(), h('a', { class: 'btn small ghost', href: '/' }, t('main.backHome')))));
 
+  mountCommunitySections(page, me);
 }
 
 function isManageMe(v: unknown): v is ManageMe {
