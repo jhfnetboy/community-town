@@ -60,6 +60,8 @@ export const DICT: Record<string, Entry> = {
   'auth.signIn': ['🔑 Sign in', '🔑 登录', '🔑 เข้าสู่ระบบ'],
   'auth.signInTip': ['Sign in with iDoris to keep your land and bag on any device', '用 iDoris 账号登录，换设备也能找回你的地和背包', 'เข้าสู่ระบบด้วย iDoris เพื่อเก็บที่ดินและกระเป๋าไว้ใช้ได้ทุกเครื่อง'],
   'auth.signedIn': ['✓ Signed in', '✓ 已登录', '✓ เข้าสู่ระบบแล้ว'],
+  'auth.signOut': ['Sign out', '退出登录', 'ออกจากระบบ'],
+  'auth.cancel': ['Cancel', '取消', 'ยกเลิก'],
   'auth.haveAccount': ['Already have an iDoris account? Sign in', '已有 iDoris 账号？直接登录', 'มีบัญชี iDoris แล้ว? เข้าสู่ระบบเลย'],
   'top.goTown': ['Go to another town', '去别的小镇', 'ไปเมืองอื่น'],
   'top.goTownOpt': ['Other towns ▾', '去别的小镇 ▾', 'ไปเมืองอื่น ▾'],

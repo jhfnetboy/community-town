@@ -2,7 +2,7 @@
 import { CHAT_MAX } from '../../shared/protocol';
 import type { PlotState } from '../../shared/protocol';
 import { CROPS, ITEM_NAMES, MATERIALS, MATERIAL_SPECIALTY, SEED_PRICE, materialPrice, plotCost, sellPriceOf, stageOf, stationPrice } from '../../shared/items';
-import { api, cropName, startPassportLogin, fetchInventory, fetchMarket, itemLabel, sellCrop, type Inventory, type TownItem } from './api';
+import { api, cropName, signOut, startPassportLogin, fetchInventory, fetchMarket, itemLabel, sellCrop, type Inventory, type TownItem } from './api';
 import { clear, h, modal, toast, add, del, langSelect } from './dom';
 import { t } from './i18n';
 
@@ -48,7 +48,8 @@ export class TopBar {
   setLinked(linked: boolean): void {
     clear(this.account);
     add(this.account, linked
-      ? h('span', { class: 'dim', title: t('auth.signInTip') }, t('auth.signedIn'))
+      ? h('span', null, h('span', { class: 'dim', title: t('auth.signInTip') }, t('auth.signedIn')),
+        h('button', { class: 'btn small ghost', onclick: () => { signOut(); location.href = '/'; } }, t('auth.signOut')))
       : h('button', { class: 'btn small', title: t('auth.signInTip'), onclick: () => void startPassportLogin().catch((e) => toast(e instanceof Error ? e.message : String(e))) }, t('auth.signIn')));
   }
   setOnline(n: number): void { this.online.textContent = t('top.online', { n }); }

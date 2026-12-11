@@ -64,6 +64,12 @@ export async function fetchAccount(): Promise<{ admin: boolean; linked: boolean 
 }
 
 /**
+ * 退出登录：只是让这个浏览器忘掉会话令牌（令牌是无状态的 HMAC，服务端不记录、也撤销不了，到期自然失效）。
+ * 账号、地、背包都还在服务端，再登录就回来。
+ */
+export const signOut = (): void => clearSession();
+
+/**
  * 用 iDoris Passport 登录：服务端返回授权地址后整页跳过去，登录完回到当前页面。
  * 带着当前游客的令牌（api() 自动加），首次登录会绑定这个游客。
  */
