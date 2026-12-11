@@ -1,0 +1,69 @@
+#!/usr/bin/env node
+// 管理后台页面 /admin 的浏览器端到端测试，只对本地跑（会建用户、批准申请）。worker 启动方式同 e2e/manage.mjs：
+//   node e2e/admin-ui.mjs --base http://127.0.0.1:8798 --secret <s> --admin-uids <uuid1>,<uuid2> [--issuer-port 9914]
+// 需要 playwright（用 experiments/papercraft/island-bake 里装的那份）。社区申请按 IP 限流，反复跑就换 --persist-to 目录。
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { signTestSession, startFakePassport } from './lib/fake-passport.mjs';
+
+const here = path.dirname(new URL(import.meta.url).pathname);
+const { chromium } = createRequire(path.join(here, '../../experiments/papercraft/island-bake/package.json'))('playwright');
+const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i > 0 ? process.argv[i + 1] : d; };
+const BASE = arg('base', 'http://127.0.0.1:8798');
+if (!/^http:\/\/(127\.0\.0\.1|localhost)(:|\/|$)/.test(BASE)) { console.log('后台测试会写数据：只对本地跑'); process.exit(2); }
+const SECRET = arg('secret');
+const [ADMIN_UID] = (arg('admin-uids') ?? '').split(',');
+if (!SECRET || !ADMIN_UID) { console.log('要 --secret 和 --admin-uids'); process.exit(2); }
+
+const results = [];
+const check = (name, ok, info = '') => { results.push({ name, ok }); console.log(`${ok ? '✅' : '❌'} ${name}${info ? '  ' + info : ''}`); };
+const call = async (p, { token, method = 'GET', body } = {}) => {
+  const r = await fetch(BASE + p, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) });
+  return { status: r.status, data: await r.json().catch(() => ({})) };
+};
+const run = Date.now();
+const passport = await startFakePassport(Number(arg('issuer-port', '9914')));
+const browser = await chromium.launch({ headless: true });
+/** 开一个带着会话的页面（会话写进 localStorage，和回调页写法一致） */
+async function pageAs(session) {
+  const ctx = await browser.newContext();
+  const page = await ctx.newPage();
+  page.on('dialog', (d) => void d.accept()); // confirm() 一律点确定
+  await page.goto(`${BASE}/?lang=en`);
+  if (session) await page.evaluate((s) => localStorage.setItem('ct.session', JSON.stringify(s)), session);
+  return page;
+}
+const text = (page, sel) => page.locator(sel).first().textContent({ timeout: 10000 }).catch(() => null);
+
+try {
+  // 准备：平台管理员（固定 uid，绑 Passport）、Bob（已绑 Passport 的普通用户）、Carol（纯游客）
+  const adminGuest = signTestSession(SECRET, ADMIN_UID, 'Platform admin');
+  await call('/api/session', { method: 'POST', token: adminGuest, body: { name: 'Platform admin', skin: 'a' } });
+  const admin = await passport.login(BASE, `admin-${ADMIN_UID}`, adminGuest);
+  const bobGuest = (await call('/api/session', { method: 'POST', body: { name: 'Bob', skin: 'a' } })).data;
+  const bob = await passport.login(BASE, `bob-${run}`, bobGuest.token);
+  const carol = (await call('/api/session', { method: 'POST', body: { name: 'Carol', skin: 'a' } })).data;
+  const appName = `UI club ${run}`;
+  await call('/api/applications', { method: 'POST', body: { name: appName, contact: 'ui@example.com', note: 'e2e' } });
+
+  // 1. 纯游客进 /admin：显示原因和登录按钮
+  const pc = await pageAs({ token: carol.token, user: carol.user });
+  await pc.goto(`${BASE}/admin?lang=en`);
+  const gateMsg = await text(pc, 'main.home p');
+  const gateBtn = await pc.locator('main.home button:has-text("Sign in")').count();
+  check('游客进 /admin：显示要先登录 Passport、有登录按钮', /Passport/.test(gateMsg ?? '') && gateBtn === 1, gateMsg);
+
+  // 2. 平台管理员：首页 footer 有后台入口、who-card 显示用户 ID
+  const pa = await pageAs({ token: admin.token, user: admin.user });
+  await pa.goto(`${BASE}/?lang=en`);
+  await pa.waitForSelector('footer a[href="/admin"]', { timeout: 10000 }).catch(() => null);
+  check('平台管理员首页：footer 有「管理后台」入口', await pa.locator('footer a[href="/admin"]').count() === 1);
+  check('已登录用户首页：显示自己的用户 ID', (await text(pa, '.who-id code.uid')) === ADMIN_UID);
+
+} finally {
+  await browser.close();
+  passport.close();
+}
+const bad = results.filter((x) => !x.ok);
+console.log(`\n${results.length - bad.length}/${results.length} 通过`);
+process.exit(bad.length ? 1 : 0);

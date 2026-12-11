@@ -82,7 +82,7 @@ export default {
       if (p === '/api/auth/start') return await startLogin(req, env);
       if (p === '/auth/callback') return await finishLogin(req, env);
       if (p === '/api' || p.startsWith('/api/')) return await handleApi(req, env, url);
-      if (/^\/t\/[^/]+\/?$/.test(p)) {
+      if (/^\/t\/[^/]+\/?$/.test(p) || /^\/admin\/?$/.test(p)) {
         // 前端单页：取 / 对应的 index.html（直接取 /index.html 会被静态资源重定向到 /）
         return await env.ASSETS.fetch(new Request(new URL('/', url), { method: 'GET', headers: req.headers }));
       }

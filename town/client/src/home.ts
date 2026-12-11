@@ -1,6 +1,7 @@
 // 首页：小镇卡片列表 + 起名选角色。
-import { createSession, fetchAccount, fetchTowns, loadSession, clearSession, signOut, specialtyLabel, startPassportLogin, type Stored } from './api';
+import { api, createSession, fetchAccount, fetchTowns, loadSession, clearSession, signOut, specialtyLabel, startPassportLogin, type Stored } from './api';
 import { h, clear, toast, add, del, langSelect } from './dom';
+import { copyText } from './admin-kit';
 import { getLang, t } from './i18n';
 import { listSkins, skinCss, skinUrl } from './skins';
 
@@ -72,8 +73,13 @@ export function renderHome(root: HTMLElement): void {
         h('button', { class: 'btn small ghost', onclick: rename }, t('home.rename')), acct);
       void fetchAccount().then((a) => {
         linked = a.linked;
-        if (a.linked) add(acct, h('span', { class: 'dim' }, ` ${t('auth.signedIn')} `), h('button', { class: 'btn small ghost', onclick: () => { signOut(); renderWho(); } }, t('auth.signOut')));
-        else add(acct, h('button', { class: 'btn small', title: t('auth.signInTip'), onclick: signIn }, t('auth.signIn')));
+        if (a.linked) {
+          const uid = h('code', { class: 'uid' }, s.user.id);
+          add(acct, h('span', { class: 'dim' }, ` ${t('auth.signedIn')} `), h('button', { class: 'btn small ghost', type: 'button', onclick: () => { signOut(); renderWho(); } }, t('auth.signOut')));
+          add(who, h('div', { class: 'who-id' },
+            h('span', { class: 'dim' }, t('admin.userId')), uid,
+            h('button', { class: 'btn small ghost', type: 'button', onclick: () => copyText(s.user.id, uid) }, t('admin.copy'))));
+        } else add(acct, h('button', { class: 'btn small', title: t('auth.signInTip'), onclick: signIn }, t('auth.signIn')));
       });
     } else {
       add(who, h('p', null, t('home.nameFirst')),
@@ -85,7 +91,11 @@ export function renderHome(root: HTMLElement): void {
 
   // 小镇编辑器链接只给管理员；拿不到身份就不显示
   const footer = h('footer', null);
-  if (loadSession()) void fetchAccount().then((a) => { if (a.admin) add(footer, h('a', { href: '/city/' }, t('home.editor'))); });
+  if (loadSession()) {
+    void fetchAccount().then((a) => { if (a.admin) add(footer, h('a', { href: '/city/' }, t('home.editor'))); });
+    // 平台或社区管理员才看得到入口；不是管理员时 403，不提示
+    void api('/api/manage/me').then(() => add(footer, h('a', { href: '/admin' }, t('admin.title')))).catch(() => {});
+  }
 
   add(root, h('main', { class: 'home' },
     h('div', { class: 'lang-row' }, langSelect()),

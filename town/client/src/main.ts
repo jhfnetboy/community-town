@@ -1,9 +1,10 @@
-// 入口：按 location.pathname 分流。/ → 首页；/t/<slug>#<入口> → 游戏页；?offline=1 → 离线调试。
+// 入口：按 location.pathname 分流。/ → 首页；/admin → 管理后台；/t/<slug>#<入口> → 游戏页；?offline=1 → 离线调试。
 import './style.css';
 import { SLUG_RE } from '../../shared/protocol';
 import { loadSession } from './api';
 import { h, modal, add, del } from './dom';
 import { GameApp } from './app';
+import { renderAdmin } from './admin';
 import { loginForm, renderHome } from './home';
 import { applyDocLang, t } from './i18n';
 
@@ -18,7 +19,9 @@ function startGame(slug: string, offline: boolean): void {
   new GameApp(root, { slug, entry, offline, session: loadSession() });
 }
 
-if (q.get('offline') === '1') {
+if (/^\/admin\/?$/.test(location.pathname)) {
+  renderAdmin(root);
+} else if (q.get('offline') === '1') {
   startGame(m ? decodeURIComponent(m[1]!) : 'little-town', true);
 } else if (m) {
   const slug = decodeURIComponent(m[1]!);
