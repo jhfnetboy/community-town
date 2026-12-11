@@ -67,7 +67,7 @@ function directoryStub(env: Env): DurableObjectStub<DirectoryApi & Rpc.DurableOb
   return directoryOf(env) as unknown as DurableObjectStub<DirectoryApi & Rpc.DurableObjectBranded>;
 }
 
-function clientIp(req: Request): string {
+export function clientIp(req: Request): string {
   const cf = req.headers.get('CF-Connecting-IP')?.trim() ?? '';
   if (/^[A-Za-z0-9.:]{1,64}$/.test(cf)) return cf;
   return 'unknown';
