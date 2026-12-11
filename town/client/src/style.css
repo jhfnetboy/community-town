@@ -37,6 +37,9 @@ input, select { font-family: inherit; font-size: 14px; border: 1px solid var(--l
 .skin-face.pix { image-rendering: pixelated; }
 .form-msg { color: #c0392b; min-height: 18px; font-size: 14px; }
 footer { margin-top: 40px; color: var(--dim); }
+footer a { margin: 0 6px; }
+.who-id { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: center; margin-top: 8px; }
+.uid { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; word-break: break-all; }
 
 /* 游戏页 */
 #game { position: fixed; inset: 0; }
@@ -114,3 +117,27 @@ footer { margin-top: 40px; color: var(--dim); }
 .tb-view { display: inline-flex; border: 2px solid var(--line); border-radius: 10px; overflow: hidden; }
 .tb-vbtn { border: 0; background: rgba(255,250,240,.93); padding: 3px 10px; font-family: inherit; font-size: 13px; cursor: pointer; color: var(--ink); }
 .tb-vbtn.on { background: var(--accent2); font-weight: 700; cursor: default; }
+
+/* 管理后台 */
+.admin { max-width: 960px; margin: 0 auto; padding: 20px 16px 60px; text-align: left; overflow-x: hidden; }
+.admin h1 { font-size: 28px; margin: 8px 0; }
+.admin h2 { font-size: 18px; margin: 0 0 10px; text-align: left; }
+.admin-top { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; justify-content: space-between; margin-bottom: 8px; }
+.admin-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.admin-section { margin-top: 16px; }
+.admin-item { border-top: 1px solid var(--line); padding: 10px 0; }
+.admin-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; }
+.admin-uid-input { min-width: 0; flex: 1; max-width: 360px; }
+.admin-table-wrap { overflow-x: auto; max-width: 100%; }
+.admin-table { border-collapse: collapse; width: 100%; min-width: 560px; font-size: 14px; }
+.admin-table th, .admin-table td { border-bottom: 1px solid var(--line); padding: 6px 8px; text-align: left; vertical-align: middle; white-space: nowrap; }
+.admin-key { background: #fff3cd; border: 2px solid #e0b84a; border-radius: 12px; padding: 10px 12px; margin: 8px 0; }
+.admin-key code { display: block; word-break: break-all; white-space: pre-wrap; font-size: 14px; margin: 6px 0; }
+.admin summary { cursor: pointer; }
+.admin-town { margin-top: 8px; }
+.admin-edit { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0; }
+.admin-edit input, .admin-edit select { min-width: 0; max-width: 100%; }
+a.btn { text-decoration: none; display: inline-block; }
+@media (max-width: 700px) {
+  .admin h1 { font-size: 24px; }
+}
