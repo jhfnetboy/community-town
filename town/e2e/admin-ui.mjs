@@ -86,6 +86,29 @@ try {
   await pa.locator('.admin-item', { hasText: appName }).locator('button:has-text("Reset API key")').waitFor({ timeout: 10000 }).catch(() => null);
   check('平台管理员能看到每个社区的「重置 API key」', await pa.locator('.admin-item', { hasText: appName }).locator('button:has-text("Reset API key")').count() === 1);
 
+  // 5. 内置小镇展开后看到地块表
+  const pix = pa.locator('details.admin-town[data-slug="pixel-island"]');
+  await pix.locator('summary').click().catch(() => null);
+  await pix.locator('tr').nth(1).waitFor({ timeout: 15000 }).catch(() => null);
+  check('展开内置小镇 pixel-island 看到地块表', await pix.locator('tr').count() > 1, String(await pix.locator('tr').count()));
+
+  // 6. Bob（社区管理员）：没有申请区块；只看到自己的小镇；改名；重置 key
+  const pb = await pageAs({ token: bob.token, user: bob.user });
+  await pb.goto(`${BASE}/admin?lang=en`);
+  await pb.waitForSelector(`details.admin-town[data-slug="${slug}"]`, { timeout: 10000 }).catch(() => null);
+  const bobTowns = await pb.locator('details.admin-town').evaluateAll((els) => els.map((e) => e.dataset.slug));
+  check('社区管理员：看不到申请区块、只看到自己的小镇', await pb.locator('text=Community applications').count() === 0 && bobTowns.length === 1 && bobTowns[0] === slug, JSON.stringify(bobTowns));
+  const mine = pb.locator(`details.admin-town[data-slug="${slug}"]`);
+  await mine.locator('summary').click().catch(() => null);
+  await mine.locator('.admin-edit input').fill('Renamed UI Town').catch(() => null);
+  await mine.locator('.admin-edit button:has-text("Save")').click().catch(() => null);
+  await pb.waitForTimeout(1500);
+  check('社区管理员在后台改小镇名字', (await call(`/api/towns/${slug}`)).data.name === 'Renamed UI Town');
+  await pb.locator('button:has-text("Reset API key")').first().click().catch(() => null);
+  await pb.waitForSelector('text=You will not see it again', { timeout: 10000 }).catch(() => null);
+  const newKey = (await pb.locator('code').allTextContents()).find((s) => /^[0-9a-f]{64}$/.test(s.trim()))?.trim();
+  const oldKeyUse = await fetch(`${BASE}/api/towns`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Api-Key': apiKey ?? '' }, body: JSON.stringify({ slug: `${slug}-x`, name: 'X', specialty: 'carrot' }) });
+  check('后台重置 key：显示新 key，旧 key 作废', !!newKey && newKey !== apiKey && oldKeyUse.status >= 400, `${oldKeyUse.status}`);
 } finally {
   await browser.close();
   passport.close();

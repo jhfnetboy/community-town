@@ -4,6 +4,7 @@ import { add, clear, h, langSelect, toast } from './dom';
 import { t } from './i18n';
 import { msg, type ManageMe } from './admin-kit';
 import { mountCommunitySections } from './admin-communities';
+import { mountTownSections } from './admin-towns';
 
 function gate(root: HTMLElement, message: string): void {
   clear(root);
@@ -30,6 +31,7 @@ function paint(page: HTMLElement, me: ManageMe): void {
     h('div', { class: 'admin-tools' }, langSelect(), h('a', { class: 'btn small ghost', href: '/' }, t('main.backHome')))));
 
   mountCommunitySections(page, me);
+  mountTownSections(page);
 }
 
 function isManageMe(v: unknown): v is ManageMe {
